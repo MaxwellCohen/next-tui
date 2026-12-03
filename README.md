@@ -94,7 +94,7 @@ npx --allow-git=root github:MaxwellCohen/next-tui dev
 
 The `--allow-git=root` flag is only needed on npm 12 or later.
 
-To update to the latest commit later, run the install command from step 2 again. To pin a version, add a commit or tag to the spec, for example `github:MaxwellCohen/next-tui#v0.2.0`.
+To update to the latest commit later, run the install command from step 2 again. To pin a version, add a commit or tag to the spec, for example `github:MaxwellCohen/next-tui#v0.2.1`.
 
 ## Keyboard shortcuts
 
