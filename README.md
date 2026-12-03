@@ -90,13 +90,19 @@ next-tui isn't published to npm. Install it straight from GitHub as a dev depend
 
 You can also run the other commands with `npx`, for example `npx next-tui info`.
 
-To try it without adding a dependency, run it once from your project root:
+## Run it without changing package.json
+
+You can run next-tui without adding it to your project. It downloads into a temporary cache and uses your project's own `next`. From your project's root folder, run the command for your package manager:
 
 ```sh
+# pnpm
+pnpm dlx github:MaxwellCohen/next-tui dev
+
+# npm (--allow-git=root is only needed on npm 12 or later)
 npx --allow-git=root github:MaxwellCohen/next-tui dev
 ```
 
-The `--allow-git=root` flag is only needed on npm 12 or later.
+Pass any `dev` flags after `dev`, for example `pnpm dlx github:MaxwellCohen/next-tui dev -p 4000`. Other commands work the same way, for example `pnpm dlx github:MaxwellCohen/next-tui info`.
 
 To update to the latest commit later, run the install command from step 2 again. To pin a version, add a commit or tag to the spec, for example `github:MaxwellCohen/next-tui#v0.3.0`.
 
