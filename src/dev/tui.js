@@ -317,8 +317,9 @@ export function runTui(session, opts = {}) {
 
   function logDetail(w, h) {
     const items = logItems(), st = vs('logs')
+    syncSel(st, items)
     const e = items[st.sel]
-    if (!e) return { rows: empty('Nothing selected.'), title: 'Log' }
+    if (!e) return { rows: empty('That entry is no longer in the log.'), title: 'Log' }
     const r = e.reqId && session.requests.find((x) => x.id === e.reqId)
     const lines = ['', '  ' + ICON[e.kind](c.bold(e.text)), '',
       kv('Time', `${e.time.toLocaleTimeString()} ${c.dim('· ' + ago(e.time))}`),
@@ -392,8 +393,9 @@ export function runTui(session, opts = {}) {
 
   function requestDetail(w, h) {
     const items = reqItems(), st = vs('requests')
+    syncSel(st, items)
     const r = items[st.sel]
-    if (!r) return { rows: empty('Nothing selected.'), title: 'Request' }
+    if (!r) return { rows: empty('That request is no longer in the list.'), title: 'Request' }
     const lines = ['', '  ' + c.pill(r.status >= 500 ? P.red : r.status >= 400 ? P.yellow : P.green, r.status) + '  ' + c.bold((METHOD_COLOR[r.method] || c.fg)(r.method) + ' ' + r.path) + '  ' + speedColor(r.totalMs)(c.bold(r.total)),
       '  ' + c.gray(`${r.time.toLocaleTimeString()} · ${ago(r.time)} · request #${r.id}`), '']
     const segs = r.timings.length ? r.timings : [{ label: 'total', ms: r.totalMs }]
@@ -603,6 +605,13 @@ export function runTui(session, opts = {}) {
   function listMove(name, items, d) {
     const st = vs(name)
     st.sel = Math.max(0, Math.min(items.length - 1, st.sel + d))
+    st.selId = items[st.sel]?.id
+  }
+  // detail views follow the selected item by id, so trimming old items can't swap what's shown
+  function syncSel(st, items) {
+    if (st.selId === undefined) { st.selId = items[st.sel]?.id; return }
+    const i = items.findIndex((x) => x.id === st.selId)
+    st.sel = i >= 0 ? i : -1
   }
   function onKey(k) {
     const view = ui.view
@@ -664,8 +673,8 @@ export function runTui(session, opts = {}) {
         return schedule()
       case '\x1b': case '\x7f': return view === 'main' ? (ui.mainScroll = 0, schedule()) : back()
       case '\r':
-        if (view === 'logs' && items[st.sel]) { vs('log').scroll = 0; return go('log') }
-        if (view === 'requests' && items[st.sel]) { vs('request').scroll = 0; return go('request') }
+        if (view === 'logs' && items[st.sel]) { st.selId = items[st.sel].id; vs('log').scroll = 0; return go('log') }
+        if (view === 'requests' && items[st.sel]) { st.selId = items[st.sel].id; vs('request').scroll = 0; return go('request') }
         if (view === 'routes') return onKey('o')
         return
       case '\x1b[D': case '\x1b[C': {
@@ -712,7 +721,11 @@ export function runTui(session, opts = {}) {
     clearTimeout(heldTimer)
     str = str.replace(/\x1b\[200~([\s\S]*?)\x1b\[201~/g, (_, text) => { onPaste(text); return '' })
     const open = str.indexOf('\x1b[200~')
-    if (open >= 0) { held = str.slice(open).slice(0, 1e6); str = str.slice(0, open) } // paste still arriving
+    if (open >= 0) {
+      // paste still arriving; if its end marker never comes, treat what we have as the paste
+      held = str.slice(open).slice(0, 1e6); str = str.slice(0, open)
+      heldTimer = setTimeout(() => { const h = held; held = ''; onPaste(h.replace('\x1b[200~', '')) }, 800)
+    }
     else {
       // an escape sequence split across reads: hold it briefly instead of treating ESC as "back"
       const partial = str.match(/\x1b(\[[0-9;<]*|O)?$/)

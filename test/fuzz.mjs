@@ -111,7 +111,7 @@ await target('parser', ITER, () => {
     assert.ok(e.extra.length <= 500, 'continuation cap')
   }
   for (const r of s.requests) { assert.ok(Number.isFinite(r.totalMs)); assert.ok(r.status >= 100 && r.status <= 999) }
-  assert.ok(!s.s.conflictPid || s.conflict, 'conflictPid only set after a conflict message')
+  assert.ok(!s.s.conflictPid || s.entries.some((e) => e.conflict), 'conflictPid only set after a conflict message')
 })
 
 await target('parser-volume', Math.max(3, ITER / 50), () => {
@@ -206,6 +206,51 @@ await target('routes', Math.max(5, ITER / 10), () => {
     const routes = scanRoutes(root)
     for (const r of routes) { assert.ok(r.path.startsWith('/') || r.path === '*'); assert.ok(r.router !== 'app' || !/\(|@/.test(r.path.replace(/\[.*?\]/g, '')) || r.intercept, JSON.stringify(r)) }
   } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+// ---------- deterministic regressions (from code review) ----------
+await target('regressions', 1, async () => {
+  // webpack compile error: message + Read more + stack stay with the header
+  let s = fakeSession()
+  for (const l of [' ⨯ ./app/x.module.css:1:1', 'Syntax error: /app/x.module.css Unclosed block', 'Read more: https://nextjs.org/docs/messages/css-error', '    at foo (x.js:1:1)']) s.ingest(l)
+  assert.equal(s.entries.length, 1, 'compile error split: ' + JSON.stringify(s.entries.map((e) => e.text)))
+  // app console.error doesn't swallow the next unrelated log line
+  s = fakeSession()
+  for (const l of ['Error: boom', 'retrying connection']) s.ingest(l)
+  assert.equal(s.entries.length, 2)
+  // a conflict block ends at the next boot banner, so the new Local URL is recorded
+  s = fakeSession()
+  for (const l of [' ⨯ Another next dev server is already running.', '', '- Local: http://localhost:3475', '- PID: 4242', '   ▲ Next.js 16.5.0 (Turbopack)', '   - Local:        http://localhost:3473']) s.ingest(l)
+  s.s.status = 'restarting'
+  assert.equal(s.s.conflictPid, 4242)
+  assert.equal(s.s.local, 'http://localhost:3473')
+  // request ids are unique past the cap
+  s = fakeSession()
+  for (let i = 0; i < 2300; i++) s.ingest(` GET /r/${i} 200 in 1ms`)
+  assert.equal(new Set(s.requests.map((r) => r.id)).size, s.requests.length)
+
+  // TUI: unterminated paste can't lock input; Ctrl-C still quits
+  const term = fakeTerm(100, 30)
+  s = fakeSession()
+  let quits = 0
+  const ui = runTui(s, { out: term.out, input: term.input, onQuit: () => { quits++ }, openUrl: () => true, copyText: () => true, kill: () => {} })
+  try {
+    term.input.emit('data', '\x1b[200~abc')
+    await new Promise((r) => setTimeout(r, 900))
+    term.input.emit('data', '\x03')
+    assert.equal(quits, 1, 'Ctrl-C after an unterminated paste')
+    // mouse click on the first request row (screen row 2, under the header) selects request 0
+    for (let i = 0; i < 5; i++) s.ingest(` GET /m/${i} 200 in 1ms`)
+    term.input.emit('data', 'n'); ui._render()
+    term.input.emit('data', '\x1b[<0;10;2M'); term.out.frames = []; ui._render()
+    assert.match(strip(term.out.frames.join('')), /▌\S*\s+GET\s+200\s+\/m\/0/, 'click selects the row under the pointer')
+    // a detail view keeps showing the same request after old ones are trimmed
+    term.input.emit('data', '\r'); ui._render()
+    for (let i = 0; i < 2300; i++) s.ingest(` GET /later/${i} 200 in 1ms`)
+    term.out.frames = []; ui._render()
+    const shown = strip(term.out.frames.join(''))
+    assert.ok(/\/m\/0/.test(shown) || /no longer/.test(shown), 'detail view switched to another request')
+  } finally { ui.restore() }
 })
 
 rmSync(tmp, { recursive: true, force: true })

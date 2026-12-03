@@ -53,6 +53,7 @@ export class DevSession extends EventEmitter {
     Object.assign(s, { status: 'starting', stage: 'spawning next dev', startedAt: Date.now(), firstOutputAt: 0, readyIn: '', configMs: '', exitCode: null, conflictPid: 0, experiments: [] })
     this.cont = null
     this.inExperiments = false
+    this.conflict = null
     const [bin, pre] = nextBin(this.cwd)
     const { NODE_OPTIONS: childNodeOptions, ...extraEnv } = this.extraEnv
     // the guard leads a new process group and kills it if we disappear (see guard.js)
@@ -111,7 +112,10 @@ export class DevSession extends EventEmitter {
     const ch = this.child
     if (!this.alive()) return false
     if (IS_WIN) {
-      try { execFileSync('taskkill', ['/pid', String(ch.pid), '/T', ...(sig === 'SIGKILL' ? ['/F'] : [])], { stdio: 'ignore' }) } catch { try { ch.kill() } catch {} }
+      // console processes can't be asked to exit nicely by taskkill; closing the guard's stdin makes the
+      // guard run `taskkill /T /F` on next's tree, and SIGKILL does it directly
+      if (sig === 'SIGKILL') { try { execFileSync('taskkill', ['/pid', String(ch.pid), '/T', '/F'], { stdio: 'ignore' }) } catch { try { ch.kill() } catch {} } }
+      else { try { ch.stdin.end() } catch {} }
     } else {
       try { process.kill(-ch.pid, sig) } catch { try { ch.kill(sig) } catch {} }
     }
@@ -217,11 +221,13 @@ export class DevSession extends EventEmitter {
       const ex = line.match(/^\s{3,}([✓⨯·])\s+(.+)$/)
       if (ex) { if (s.experiments.length < 50) s.experiments.push(ex[1] === '⨯' ? `${ex[2]} (off)` : ex[2]); return this.changed() }
       this.inExperiments = false
+    this.conflict = null
     }
     // Next 16 prints server actions / fetches under the request they belong to: `└─ ƒ addItem() …`, ` │ GET https://…`
     if (/^\s*[│├└]/.test(line) && last?.kind.startsWith('req')) { last.extra.push(line.trim()); return this.changed() }
     // Next's "already running" block lists the *other* server (PID, Dir, Local URL) — sometimes after a blank line.
     // Keep all of it inside the conflict entry so its URL never replaces ours.
+    if (this.conflict && /^\s*▲ Next\.js/.test(line)) this.conflict = null // a new boot ends the block
     if (this.conflict && now - this.conflictAt < 2000 && (/^\s*- \w+:/.test(line) || /^\s*(You can access|or run|Run `?kill)/i.test(line))) {
       const pid = line.match(/^\s*- PID:\s+(\d+)/)
       if (pid && !s.conflictPid) s.conflictPid = +pid[1] // first PID only
@@ -229,8 +235,10 @@ export class DevSession extends EventEmitter {
     }
     const indented = /^\s{2,}\S/.test(line) && !MARKED.test(line)
     // unindented lines only continue an error if they look like part of it (code frame, stack, error object, import trace…)
-    const errorish = /^\s*(>?\s*\d+\s*\||\||at |digest:|[{}]|Import trace|\.{1,2}\/|\[?\w*Error\]?:|Caused by|Module not found|Did you mean|Learn more|https?:\/\/)/.test(line)
-    if (this.cont && (indented || (/error|warn/.test(this.cont.kind) && !MARKED.test(line) && errorish))) {
+    const errorish = /^\s*(>?\s*\d+\s*\||\||at |digest:|[{}]|Import trace|\.{1,2}\/|\[?\w[\w ]*error\]?:|Caused by|Module not found|Did you mean|Learn more|Read more|https?:\/\/)/i.test(line)
+    // Next's own errors (⨯ …, compile errors with a file header) keep every unmarked line of their burst;
+    // an app's console.error only keeps lines that look like error detail
+    if (this.cont && (indented || (/error|warn/.test(this.cont.kind) && !MARKED.test(line) && (errorish || this.cont.counted)))) {
       this.contAt = now
       // Next prints the error object after the code frame: `  2 | {` / `  digest: '…'` / `}` — keep the digest, drop the noise
       const dg = line.match(/^\s*digest: '([^']*)'/)

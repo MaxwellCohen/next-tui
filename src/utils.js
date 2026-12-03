@@ -122,8 +122,14 @@ export function isNextTui(pid) {
       const out = execFileSync('wmic', ['process', 'where', `ProcessId=${pid}`, 'get', 'CommandLine'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
       return /next-tui/.test(out)
     }
+    if (process.platform === 'linux') {
+      try { return /next-tui/.test(readFileSync(`/proc/${pid}/cmdline`, 'utf8')) } catch {}
+    }
     return /next-tui/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
-  } catch { return process.platform === 'win32' } // no wmic: fall back to trusting the lock
+  } catch (e) {
+    // no ps/wmic available (e.g. slim containers): we can't tell, so trust the lock rather than delete a live one
+    return process.platform === 'win32' || e.code === 'ENOENT'
+  }
 }
 /** SIGTERM, wait, then SIGKILL; resolves true once the process is gone. */
 export async function stopProcess(pid, { timeout = 5000 } = {}) {
