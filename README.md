@@ -203,6 +203,7 @@ Run `next-tui <command> --help` for each command's options.
 - The request view matches logs to requests by the order they're printed, so it can misattribute logs when requests overlap.
 - Next.js doesn't report per-plugin setup times or detailed server traces, so next-tui can't show the per-module timings that Nuxt does.
 - `--tunnel`, `--https`, `upgrade`, `init`, `analyze`, and the fish and PowerShell completions haven't been tested end to end yet.
+- It has been tested on macOS. Linux should work the same way. Windows support (process cleanup with `taskkill`) hasn't been tested.
 
 ## How it handles processes
 
