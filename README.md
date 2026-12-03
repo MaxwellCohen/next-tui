@@ -185,7 +185,7 @@ Run `next-tui <command> --help` for each command's options.
 | `generate` (`export`) | Build a static export into `out/`. Requires `output: 'export'` in `next.config`. |
 | `info` | Print versions, router type, config file, and dev server status. Supports `--json`. |
 | `add <template> <name>` | Create a page, layout, loading, error, not-found, route handler, component, server action, proxy or middleware, or hook file. For example, `next-tui add page blog/[slug]`. |
-| `cleanup` (`clean`) | Delete `.next` and build caches. Use `--dry-run` to list what would go. |
+| `cleanup` (`clean`) | Delete `.next` and build caches. Use `--dry-run` to list what would go. It refuses while a dev server is running unless you pass `--force`. |
 | `upgrade` | Upgrade Next.js and React. Use `--channel canary` for canary releases, or `--codemod` for Next's official upgrade codemod. |
 | `analyze` | Analyze the production bundle |
 | `typecheck` | Generate route types and run `tsc --noEmit` |
@@ -203,6 +203,16 @@ Run `next-tui <command> --help` for each command's options.
 - The request view matches logs to requests by the order they're printed, so it can misattribute logs when requests overlap.
 - Next.js doesn't report per-plugin setup times or detailed server traces, so next-tui can't show the per-module timings that Nuxt does.
 - `--tunnel`, `--https`, `upgrade`, `init`, `analyze`, and the fish and PowerShell completions haven't been tested end to end yet.
+
+## How it handles processes
+
+next-tui starts `next dev` through a small guard process. The guard keeps stdout and stderr in order, and it stops `next dev` and its workers if next-tui exits for any reason, including a crash or `kill -9`. Pressing `q` or `Ctrl-C` stops the server gracefully, and a second `Ctrl-C` forces it. A server that ignores the stop signal is force-killed after 3 seconds.
+
+A running dev server records itself in `.next/next-tui.lock`. next-tui checks that the recorded process is still a next-tui process before it offers to take over, so a stale lock never leads to stopping an unrelated process.
+
+## Development
+
+Run the fuzz tests with `npm run fuzz`. Pass an iteration count and a seed to reproduce a failure, for example `node test/fuzz.mjs 300 42`.
 
 ## License
 
