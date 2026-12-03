@@ -19,13 +19,17 @@ It runs your project's own `next` binary, so it works with your existing config,
 
 These screenshots come from a demo store app running on Next.js 16.5.
 
+While the server starts, a checklist shows each startup step and how long it took, with a QR code when you pass `--publicURL` or `--tunnel`:
+
+![Startup card with checkmarks for spawning next dev, loading next.config, and starting the server, a spinner on waiting for the first request, and a QR code for the public URL](docs/screenshots/startup.png)
+
 Press `n` to list every request the dev server handled, with status and duration:
 
-![Request list with method, status, path, and a duration bar for each request](docs/screenshots/requests.png)
+![Request list with method, status, path, duration, and a bar for each request split into Next.js, proxy, and application-code time](docs/screenshots/requests.png)
 
 Press `enter` on a request to see where its time went and the logs it printed:
 
-![Request detail for POST /api/checkout, with a timeline split into Next.js, proxy, and application-code time, followed by the log line the handler printed](docs/screenshots/trace.png)
+![Request detail for POST /api/checkout, with a stacked bar and a waterfall splitting the time into Next.js, proxy, and application code, followed by the log line the handler printed](docs/screenshots/trace.png)
 
 Press `p` to list your pages, route handlers and their HTTP methods, and proxy or middleware files:
 
@@ -94,7 +98,7 @@ npx --allow-git=root github:MaxwellCohen/next-tui dev
 
 The `--allow-git=root` flag is only needed on npm 12 or later.
 
-To update to the latest commit later, run the install command from step 2 again. To pin a version, add a commit or tag to the spec, for example `github:MaxwellCohen/next-tui#v0.2.1`.
+To update to the latest commit later, run the install command from step 2 again. To pin a version, add a commit or tag to the spec, for example `github:MaxwellCohen/next-tui#v0.3.0`.
 
 ## Keyboard shortcuts
 

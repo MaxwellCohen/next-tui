@@ -160,7 +160,11 @@ export class DevSession extends EventEmitter {
     if (/^\s*https:\/\/nextjs\.org\/docs\//.test(line) && last && /error|warn/.test(last.kind)) { last.extra.push(line.trim()); return this.changed() }
     const indented = /^\s{2,}\S/.test(line) && !MARKED.test(line)
     if (this.cont && (indented || (/error|warn/.test(this.cont.kind) && !MARKED.test(line)))) {
-      this.cont.extra.push(line); return this.changed()
+      // Next prints the error object after the code frame: `  2 | {` / `  digest: '…'` / `}` — keep the digest, drop the noise
+      const dg = line.match(/^\s*digest: '([^']*)'/)
+      if (dg) { this.cont.digest = dg[1]; return this.changed() }
+      if (/^\s*\}\s*$/.test(line) && this.cont.digest !== undefined) return
+      this.cont.extra.push(line.replace(/^(\s*\d+\s*\|.*?)\s*\{$/, '$1')); return this.changed()
     }
     const e = this.#classify(line.trim())
     this.cont = e && ['error', 'warn', 'info'].includes(e.kind) ? e : null

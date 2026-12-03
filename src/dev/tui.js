@@ -4,13 +4,24 @@ import { renderUnicodeCompact } from 'uqr'
 import { openUrl, copyText, strip } from '../utils.js'
 import { scanRoutes } from './routes.js'
 
-const theme = (process.env.NEXT_TUI_THEME || '').toLowerCase() === 'light' ? 'light' : 'dark'
-const sgr = (n) => (s) => `\x1b[${n}m${s}\x1b[0m`
+// ---------- palette (256-color, tuned per theme) ----------
+const light = (process.env.NEXT_TUI_THEME || '').toLowerCase() === 'light'
+const P = light
+  ? { fg: 235, accent: 31, green: 28, yellow: 136, red: 160, magenta: 127, blue: 25, orange: 166, gray: 243, dim: 248, rule: 250, sel: 254, key: 253, pillFg: 255 }
+  : { fg: 252, accent: 81, green: 114, yellow: 221, red: 203, magenta: 176, blue: 75, orange: 215, gray: 245, dim: 240, rule: 238, sel: 236, key: 237, pillFg: 234 }
+const fg = (n) => (s) => `\x1b[38;5;${n}m${s}\x1b[39m`
+const bg = (n) => (s) => `\x1b[48;5;${n}m${s}\x1b[49m`
 const c = {
-  dim: sgr(theme === 'light' ? 90 : 2), bold: sgr(1), inv: sgr(7), under: sgr(4),
-  red: sgr(31), green: sgr(32), yellow: sgr(theme === 'light' ? 33 : 33), blue: sgr(34), magenta: sgr(35),
-  cyan: sgr(theme === 'light' ? 34 : 36), gray: sgr(90), sel: (s) => { const bg = `\x1b[48;5;${theme === 'light' ? 254 : 236}m`; return bg + s.replaceAll('\x1b[0m', '\x1b[0m' + bg) + '\x1b[49m' },
+  bold: (s) => `\x1b[1m${s}\x1b[22m`, italic: (s) => `\x1b[3m${s}\x1b[23m`,
+  fg: fg(P.fg), accent: fg(P.accent), green: fg(P.green), yellow: fg(P.yellow), red: fg(P.red), magenta: fg(P.magenta),
+  blue: fg(P.blue), orange: fg(P.orange), gray: fg(P.gray), dim: fg(P.dim), rule: fg(P.rule),
+  pill: (color, s) => `\x1b[48;5;${color}m\x1b[38;5;${P.pillFg}m\x1b[1m ${s} \x1b[22m\x1b[39m\x1b[49m`,
+  key: (s) => `\x1b[48;5;${P.key}m\x1b[38;5;${P.fg}m\x1b[1m ${s} \x1b[22m\x1b[39m\x1b[49m`,
+  sel: (s) => { const b = `\x1b[48;5;${P.sel}m`; return b + s.replaceAll('\x1b[0m', '\x1b[0m' + b).replaceAll('\x1b[49m', b) + '\x1b[49m' },
 }
+const METHOD_COLOR = { GET: c.blue, POST: c.green, PUT: c.orange, PATCH: c.orange, DELETE: c.red, HEAD: c.gray, OPTIONS: c.gray }
+const statusColor = (n) => (n >= 500 ? c.red : n >= 400 ? c.yellow : n >= 300 ? c.accent : c.green)
+const speedColor = (ms) => (ms >= 1500 ? c.red : ms >= 500 ? c.yellow : ms >= 100 ? c.fg : c.gray)
 
 // ---------- width-aware string helpers ----------
 const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07/y
@@ -32,6 +43,7 @@ function trunc(s, w) {
   return out + '\x1b[0m'
 }
 const padR = (s, w) => s + ' '.repeat(Math.max(0, w - vlen(s)))
+const padL = (s, w) => ' '.repeat(Math.max(0, w - vlen(s))) + s
 function wrap(text, w) {
   if (w < 8) return [text]
   const out = []
@@ -48,27 +60,40 @@ function wrap(text, w) {
 }
 const hhmmss = (d) => d.toTimeString().slice(0, 8)
 const fmt = (ms) => (ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : ms >= 10 ? `${Math.round(ms)}ms` : `${ms.toFixed(1)}ms`)
-const FRAMEWORK = /node_modules|next\/dist|node:internal|<anonymous>|webpack-internal:\/\/\/\(rsc\)\/\.\/node_modules|\[turbopack\]/
+const ago = (d) => { const s = Math.round((Date.now() - d) / 1000); return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.floor(s / 60)}m ago` : `${Math.floor(s / 3600)}h ago` }
+const FRAMEWORK = /node_modules|next\/dist|node:internal|<anonymous>|\[turbopack\]/
+const isFrame = (l) => /^\s*at /.test(l)
+function dedent(lines) {
+  const ind = Math.min(...lines.filter((l) => l.trim()).map((l) => l.match(/^\s*/)[0].length))
+  return Number.isFinite(ind) && ind > 0 ? lines.map((l) => l.slice(ind)) : lines
+}
+const isCode = (l) => /^\s*>?\s*\d+\s*\|/.test(l) || /^\s*\|/.test(l)
 
+// icons + styles per entry kind (also used for the exit summary)
 const ICON = {
-  ready: (s) => c.green('✓ ') + s, compiled: (s) => c.green('✓ ') + c.dim(s), compile: (s) => c.cyan('○ ') + c.dim(s),
-  req: (s) => c.gray('→ ') + s, 'req-warn': (s) => c.yellow('→ ' + s), 'req-error': (s) => c.red('→ ' + s),
-  warn: (s) => c.yellow('⚠ ' + s), error: (s) => c.red('⨯ ' + s), restart: (s) => c.magenta(s), info: (s) => s, notice: (s) => c.cyan('◆ ') + s,
+  ready: (s) => c.green('✓ ') + c.green(s), compiled: (s) => c.green('✓ ') + c.gray(s), compile: (s) => c.accent('◌ ') + c.gray(s),
+  req: (s) => c.dim('→ ') + s, 'req-warn': (s) => c.yellow('→ ') + s, 'req-error': (s) => c.red('→ ') + s,
+  warn: (s) => c.yellow('▲ ') + c.yellow(s), error: (s) => c.red('✖ ') + c.bold(c.red(s)), restart: (s) => c.magenta('↻ ') + c.magenta(s.replace(/^↻\s*/, '')),
+  info: (s) => c.dim('› ') + s, notice: (s) => c.accent('◆ ') + s,
 }
 const SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
 const LOG_FILTERS = ['all', 'warnings+', 'errors']
-const REQ_FILTERS = ['all', '4xx/5xx', '5xx']
+const REQ_FILTERS = ['all', '4xx + 5xx', '5xx']
+const SEG_COLORS = [P.blue, P.magenta, P.green, P.orange, P.accent, P.yellow]
+const TIPS = [
+  ['n', 'see every request and where its time went'], ['p', 'browse your pages and route handlers'], ['i', 'show a QR code for opening the app on your phone'],
+  ['e', 'jump to the last error'], ['/', 'search inside any list view'], ['R', 'restart with a clean .next cache'], ['y', 'copy the app URL'],
+]
 
 export function runTui(session, opts = {}) {
   const S = session.s
   const out = process.stdout
   const ui = {
-    view: 'main', stack: [], timestamps: true, mainScroll: 0, flash: '', flashT: null,
-    v: {}, // per-view state: { sel, top, query, searching, filter, scroll, showFramework }
-    rowMap: [], // y -> item index (for mouse)
-    routes: null, tick: 0, small: false,
+    view: 'main', stack: [], timestamps: true, mainScroll: 0, flash: null, flashT: null,
+    v: {}, rowMap: [], routes: null, tick: 0, tip: Math.floor(Math.random() * TIPS.length),
   }
   const vs = (name = ui.view) => (ui.v[name] ||= { sel: -1, top: 0, query: '', searching: false, filter: 0, scroll: 0, showFramework: false })
+  const reqById = () => { const m = new Map(); for (const r of session.requests) m.set(r.id, r); return m }
 
   // ---------- data selectors ----------
   const logItems = () => {
@@ -87,181 +112,337 @@ export function runTui(session, opts = {}) {
       return !q || `${r.method} ${r.path} ${r.status}`.toLowerCase().includes(q)
     })
   }
+  const ROUTE_GROUPS = [['page', 'Pages'], ['api', 'Route handlers'], ['layout', 'Layouts'], ['proxy', 'Proxy'], ['middleware', 'Middleware'], ['instrumentation', 'Instrumentation']]
   const routeItems = () => {
     ui.routes ||= scanRoutes(session.cwd)
     const q = vs('routes').query.toLowerCase()
-    return ui.routes.filter((r) => !q || `${r.type} ${r.path} ${r.file}`.toLowerCase().includes(q))
+    const items = ui.routes.filter((r) => !q || `${r.type} ${r.path} ${r.file}`.toLowerCase().includes(q))
+    const order = Object.fromEntries(ROUTE_GROUPS.map(([k], i) => [k, i]))
+    return items.sort((a, b) => (order[a.type] ?? 9) - (order[b.type] ?? 9) || a.path.localeCompare(b.path))
   }
 
   // ---------- row builders ----------
+  const TIME_W = 10
   const timeCol = (d, prev) => {
     if (!ui.timestamps) return ''
     const t = hhmmss(d)
-    return (prev === t ? ' '.repeat(8) : c.gray(t)) + '  '
+    return prev === t ? ' '.repeat(TIME_W) : c.dim(t) + '  '
   }
-  function entryRow(e, w, prevTime, { expanded = false, maxExtra = Infinity } = {}) {
+  // mini stacked bar of the request's timing segments (next.js / proxy / app code)
+  function miniBar(r, width) {
+    const segs = r.timings.length ? r.timings : [{ ms: r.totalMs }]
+    const total = segs.reduce((a, s) => a + s.ms, 0) || 1
+    let out = '', used = 0
+    segs.forEach((s, i) => {
+      const n = i === segs.length - 1 ? width - used : Math.round((s.ms / total) * width)
+      if (n > 0) { out += fg(SEG_COLORS[i % SEG_COLORS.length])('▬'.repeat(n)); used += n }
+    })
+    return out
+  }
+  function reqLine(e, r, w, pathW) {
+    // aligned columns: → GET    200  /path        123ms  ▬▬▬▬▬▬▬▬ ×3
+    const m = (METHOD_COLOR[r.method] || c.fg)(padR(r.method, 6))
+    const st = statusColor(r.status)(String(r.status))
+    const count = e.count > 1 ? c.dim(` ×${e.count}`) : ''
+    const dur = speedColor(r.totalMs)(padL(r.total, 7))
+    const pw = Math.min(pathW, Math.max(8, w - 2 - 7 - 5 - 8 - 14))
+    const icon = r.status >= 500 ? c.red('→ ') : r.status >= 400 ? c.yellow('→ ') : c.dim('→ ')
+    const bar = w - 2 - 7 - 5 - pw - 8 >= 14 ? '  ' + miniBar(r, 10) : ''
+    return icon + m + ' ' + st + '  ' + padR(trunc(r.path, pw), pw) + dur + bar + count
+  }
+  function entryRows(e, w, prevTime, { expanded = false, maxExtra = Infinity, reqs } = {}) {
     const tc = timeCol(e.time, prevTime)
-    const suffix = (e.count > 1 ? ` ×${e.count}` : '') + (e.extra.length && !expanded ? `  +${e.extra.length}` : '')
     const iw = w - vlen(tc)
-    const rows = [tc + trunc(ICON[e.kind](e.text) + c.gray(suffix), iw)]
-    if (expanded) {
-      const indent = ' '.repeat(Math.max(2, vlen(tc) + 2))
-      let lines = e.extra
-      let folded = 0
-      if (!vs('error').showFramework && e.kind.includes('error')) {
+    // restart: a full-width divider so server sessions are easy to tell apart
+    if (e.kind === 'restart') {
+      const label = ` ↻ ${e.text.replace(/^↻\s*/, '')} `
+      const line = c.magenta('──') + c.bold(c.magenta(trunc(label, iw - 6))) + c.rule('─'.repeat(Math.max(0, iw - 2 - vlen(trunc(label, iw - 6)))))
+      const rows = [tc + line]
+      for (const d of e.extra.slice(0, 4)) rows.push(' '.repeat(vlen(tc) + 2) + c.gray(trunc(d, iw - 2)))
+      if (e.extra.length > 4) rows.push(' '.repeat(vlen(tc) + 2) + c.dim(`… ${e.extra.length - 4} more`))
+      return rows
+    }
+    const r = e.reqId && e.kind.startsWith('req') && reqs?.get(e.reqId)
+    if (r) return [tc + reqLine(e, r, iw, ui.pathW || 30)]
+    if (e.kind === 'notice') return [tc + trunc(ICON.notice(e.text), iw), ...e.extra.map((x) => ' '.repeat(vlen(tc) + 2) + x)]
+    const suffix = (e.count > 1 ? ` ×${e.count}` : '') + (e.extra.length && !expanded ? `  +${e.extra.length} lines` : '')
+    const rows = [tc + trunc(ICON[e.kind](e.text) + c.dim(suffix), iw)]
+    if (expanded && e.extra.length) {
+      const gutterColor = e.kind === 'error' ? c.red : e.kind === 'warn' ? c.yellow : c.dim
+      const indent = ' '.repeat(vlen(tc)) + gutterColor('│ ')
+      let lines = dedent(e.extra), folded = 0
+      while (lines.length && /^\s*\d+\s*\|\s*$/.test(lines[lines.length - 1])) lines = lines.slice(0, -1)
+      if (!vs('error').showFramework && /error/.test(e.kind)) {
         const keep = []
-        for (const l of lines) { if (/^\s*at /.test(l) && FRAMEWORK.test(l)) folded++; else keep.push(l) }
+        for (const l of lines) { if (isFrame(l) && FRAMEWORK.test(l)) folded++; else keep.push(l) }
         lines = keep
       }
-      const wrapped = lines.flatMap((l) => wrap(l, w - indent.length))
-      for (const l of wrapped.slice(0, maxExtra)) rows.push(indent + c.dim(l))
-      if (wrapped.length > maxExtra) rows.push(indent + c.gray(`… ${wrapped.length - maxExtra} more lines  (e: full error)`))
-      if (folded) rows.push(indent + c.gray(`… ${folded} framework frames folded`))
+      const wrapped = lines.flatMap((l) => (isCode(l) ? [trunc(l, iw - 2)] : wrap(l, iw - 2)).map((x) => [x, l]))
+      for (const [x, src] of wrapped.slice(0, maxExtra)) rows.push(indent + (isCode(src) ? (/^\s*>/.test(src) || /\^/.test(src) ? c.red(x) : c.gray(x)) : isFrame(src) ? c.dim(x) : x))
+      if (wrapped.length > maxExtra) rows.push(indent + c.dim(`… ${wrapped.length - maxExtra} more lines · press e for the full error`))
+      if (folded) rows.push(indent + c.dim(`… ${folded} framework frames folded`))
     }
     return rows
   }
 
   // ---------- views ----------
+  function startupCard(w, qr = null) {
+    const step = (done, active, label, val) => {
+      const icon = done ? c.green('✓') : active ? c.accent(SPIN[ui.tick % SPIN.length]) : c.dim('○')
+      const text = done ? label : active ? c.bold(label) : c.dim(label)
+      return `${icon}  ${padR(text, 26)}${val ? c.gray(val) : ''}`
+    }
+    const spawned = !!S.firstOutputAt, config = !!S.configMs || !!S.readyIn, ready = !!S.readyIn, first = S.reqs > 0
+    const lines = [
+      c.bold('▲ ') + c.bold('next-tui') + c.dim('  ·  ') + c.gray(S.appName), '',
+      step(spawned, !spawned, 'Spawning next dev', spawned ? fmt(S.firstOutputAt - S.startedAt) : ''),
+      step(config, spawned && !config, 'Loading next.config', S.configMs),
+      step(ready, config && !ready, 'Starting server', S.readyIn),
+      step(first, ready && !first, 'Waiting for first request', ''), '',
+      ready ? `${c.gray('Open')} ${c.bold(c.accent(S.local))} ${c.gray('to compile your first page.')}` : c.dim('Hang tight…'),
+      c.gray('Press ') + c.key('?') + c.gray(' for shortcuts.'),
+    ]
+    // a QR code for the public URL sits to the right of the steps when there's room
+    let body = lines
+    const lw = Math.max(...lines.map(vlen))
+    if (qr && w >= lw + vlen(qr.lines[0] || '') + 14) {
+      const right = [c.gray('Scan to open'), ...qr.lines]
+      const n = Math.max(lines.length, right.length), off = Math.max(0, Math.floor((n - lines.length) / 2))
+      body = Array.from({ length: n }, (_, i) => padR(lines[i - off] ?? '', lw + 4) + (right[i] ?? ''))
+    }
+    const bw = Math.max(...body.map(vlen)) + 6
+    const left = ' '.repeat(Math.max(2, Math.floor((w - bw) / 2)))
+    return [c.rule('╭' + '─'.repeat(bw - 2) + '╮'), ...body.map((l) => c.rule('│') + '  ' + padR(l, bw - 4) + c.rule('│')), c.rule('╰' + '─'.repeat(bw - 2) + '╯')].map((l) => left + l)
+  }
+
   function mainBody(w, h) {
     const lastErr = session.entries.findLast((e) => e.kind === 'error' && e.extra.length)
+    const reqs = reqById()
+    ui.pathW = Math.min(48, Math.max(16, ...session.requests.slice(-200).map((r) => vlen(r.path) + 2)))
+    const showCard = S.reqs === 0 && !session.requests.length && S.status !== 'exited'
+    const qrNote = showCard && session.entries.findLast((e) => e.kind === 'notice' && /^scan to open/.test(e.text))
+    const entries = showCard ? session.entries.filter((e) => !['ready', 'compiled', 'compile'].includes(e.kind) && e !== qrNote) : session.entries
     const rows = [], heads = []
     let prev = ''
-    for (const e of session.entries) {
-      const r = entryRow(e, w, prev, { expanded: e === lastErr, maxExtra: 8 })
+    for (const e of entries) {
+      const r = entryRows(e, w, prev, { expanded: e === lastErr, maxExtra: 8, reqs })
       heads[rows.length] = e
       rows.push(...r)
       prev = hhmmss(e.time)
     }
-    if (!rows.length) rows.push(c.gray(S.status === 'starting' ? '  waiting for next dev…' : '  no logs'))
+    if (showCard) {
+      const card = startupCard(w, qrNote && { lines: qrNote.extra })
+      const room = Math.max(0, h - rows.length - card.length)
+      return { rows: [...Array(Math.floor(room / 2)).fill(''), ...card, ...Array(Math.ceil(room / 2)).fill(''), ...rows].slice(-h), title: '' }
+    }
+    if (!rows.length) rows.push(c.dim('  no logs yet'))
     ui.mainScroll = Math.min(ui.mainScroll, Math.max(0, rows.length - h))
     const end = rows.length - ui.mainScroll, start = Math.max(0, end - h)
     const view = rows.slice(start, end)
-    // the first visible entry always shows its timestamp, even if the row above scrolled away
-    if (heads[start]) view[0] = entryRow(heads[start], w, '', { expanded: heads[start] === lastErr, maxExtra: 8 })[0]
-    return { rows: view, title: ui.mainScroll ? `↑ ${ui.mainScroll} lines` : '' }
+    if (heads[start]) view[0] = entryRows(heads[start], w, '', { expanded: heads[start] === lastErr, maxExtra: 8, reqs })[0]
+    return { rows: view, title: ui.mainScroll ? `↑ ${ui.mainScroll} lines` : '', hint: ui.mainScroll ? 'esc to follow' : '' }
   }
 
+  // list rows may be strings (part of the item) or { text, header: true } (not selectable)
   function listBody(w, h, items, renderItem, name) {
     const st = vs(name)
     if (st.sel < 0 || st.sel >= items.length) st.sel = items.length - 1
     const rows = [], owner = []
-    items.forEach((it, i) => { const r = renderItem(it, i, i === st.sel, items[i - 1]); for (const x of r) { rows.push(i === st.sel ? c.sel(padR(x, w)) : x); owner.push(i) } })
+    items.forEach((it, i) => {
+      for (const x of renderItem(it, i, i === st.sel, items[i - 1])) {
+        if (typeof x === 'object') { rows.push(x.text); owner.push(-1); continue }
+        rows.push(i === st.sel ? c.sel(padR(c.accent('▌') + x.slice(1), w)) : x); owner.push(i)
+      }
+    })
     const first = owner.indexOf(st.sel), last = owner.lastIndexOf(st.sel)
-    if (first < st.top) st.top = first
+    // keep a group header visible above the first item
+    const firstWithHeader = first > 0 && owner[first - 1] === -1 ? first - (owner[first - 2] === -1 ? 2 : 1) : first
+    if (firstWithHeader < st.top) st.top = firstWithHeader
     if (last >= st.top + h) st.top = Math.min(first, last - h + 1)
     st.top = Math.max(0, Math.min(st.top, Math.max(0, rows.length - h)))
     ui.rowMap = owner.slice(st.top, st.top + h)
     return rows.slice(st.top, st.top + h)
   }
 
+  function filterTitle(name, names) {
+    const st = vs(name)
+    return (st.filter ? ` · ${c.yellow(names[st.filter])}` : '') + (st.query || st.searching ? ` · ${c.accent('/' + st.query)}${st.searching ? c.accent('▌') : ''}` : '')
+  }
+  const empty = (msg, sub) => ['', '  ' + c.gray(msg), ...(sub ? ['  ' + c.dim(sub)] : [])]
+
   function logsBody(w, h) {
     const items = logItems()
-    const rows = items.length ? listBody(w, h, items, (e, i, sel, prev) => entryRow(e, w, prev && hhmmss(prev.time), { expanded: sel }), 'logs') : [c.gray('  no matching logs')]
-    return { rows, title: `logs · ${items.length}${filterTitle('logs', LOG_FILTERS)}` }
+    const reqs = reqById()
+    const rows = items.length ? listBody(w, h, items, (e, i, sel, prev) => entryRows(e, w - 1, prev && hhmmss(prev.time), { expanded: sel, reqs }).map((r) => ' ' + r), 'logs')
+      : empty('No matching logs.', vs('logs').query ? 'Press / to change the search.' : '')
+    return { rows, title: `Logs ${c.dim(items.length)}${filterTitle('logs', LOG_FILTERS)}`, hint: 'enter details · f filter · / search' }
   }
 
-  function detailBody(w, h, lines, name) {
+  function detailBody(h, lines, name) {
     const st = vs(name)
     st.scroll = Math.max(0, Math.min(st.scroll, Math.max(0, lines.length - h)))
     return lines.slice(st.scroll, st.scroll + h)
   }
+  const kv = (k, v, kw = 14) => '  ' + c.gray(padR(k, kw)) + v
 
   function logDetail(w, h) {
     const items = logItems(), st = vs('logs')
     const e = items[st.sel]
-    if (!e) return { rows: [c.gray('  nothing selected')], title: 'log' }
-    const lines = [ICON[e.kind](c.bold(e.text)), c.gray(`${e.time.toLocaleString()}${e.count > 1 ? ` · repeated ×${e.count}` : ''}${e.reqId ? ` · during request #${e.reqId}` : ''}`), '',
-      ...e.extra.flatMap((l) => wrap(l, w - 2)).map((l) => '  ' + l)]
-    return { rows: detailBody(w, h, lines, 'log'), title: `log ${st.sel + 1}/${items.length}  ←/→ prev/next` }
+    if (!e) return { rows: empty('Nothing selected.'), title: 'Log' }
+    const r = e.reqId && session.requests.find((x) => x.id === e.reqId)
+    const lines = ['', '  ' + ICON[e.kind](c.bold(e.text)), '',
+      kv('Time', `${e.time.toLocaleTimeString()} ${c.dim('· ' + ago(e.time))}`),
+      ...(e.count > 1 ? [kv('Repeated', `×${e.count}`)] : []),
+      ...(r ? [kv('Request', `${r.method} ${r.path} ${statusColor(r.status)(r.status)}`)] : []),
+      ...(e.extra.length ? ['', ...e.extra.flatMap((l) => wrap(l, w - 4)).map((l) => '  ' + c.dim('│ ') + l)] : [])]
+    return { rows: detailBody(h, lines, 'log'), title: `Log ${c.dim(`${st.sel + 1}/${items.length}`)}`, hint: '←/→ previous/next · y copy' }
   }
 
   function errorBody(w, h) {
     const e = session.lastError()
-    if (!e) return { rows: ['', c.green('  ✓ no errors so far')], title: 'last error' }
+    if (!e) return { rows: ['', '', `  ${c.green('✓')} ${c.bold('No errors so far.')}`, '', '  ' + c.gray('Errors from the server and your code show up here with their code frame and stack.')], title: 'Last error' }
     const st = vs('error')
-    let folded = 0
-    const lines = []
-    for (const l of e.extra) {
-      if (!st.showFramework && /^\s*at /.test(l) && FRAMEWORK.test(l)) { folded++; continue }
-      const style = /^\s*>\s*\d+\s*\|/.test(l) || /^\s*\|\s*\^/.test(l) ? c.red : /^\s*\d+\s*\|/.test(l) ? c.dim : /^\s*at /.test(l) ? c.gray : (x) => x
-      lines.push(...wrap(l, w - 2).map((x) => '  ' + style(x)))
-    }
     const req = e.reqId && session.requests.find((r) => r.id === e.reqId)
-    const head = [c.red(c.bold('⨯ ' + e.text)), c.gray(`${e.time.toLocaleString()}${e.count > 1 ? ` · ×${e.count}` : ''}${req ? ` · ${req.method} ${req.path} → ${req.status}` : ''}`), '']
-    const tail = folded ? ['', c.gray(`  … ${folded} framework frames folded (a: show)`)] : []
-    return { rows: detailBody(w, h, [...head, ...lines, ...tail], 'error'), title: 'last error  y copy · a framework frames' }
+    const msg = [], code = [], stack = []
+    let folded = 0
+    for (const l of dedent(e.extra)) {
+      if (isCode(l)) code.push(l)
+      else if (isFrame(l)) { if (!st.showFramework && FRAMEWORK.test(l)) folded++; else stack.push(l.trim()) }
+      else if (!/^https:\/\/nextjs\.org/.test(l) && l.trim()) msg.push(l)
+    }
+    while (code.length && /^\s*\d+\s*\|\s*$/.test(code[code.length - 1])) code.pop()
+    const codeIndent = Math.min(...code.filter((l) => l.trim()).map((l) => l.match(/^\s*/)[0].length))
+    if (Number.isFinite(codeIndent)) code.forEach((l, i) => { code[i] = l.slice(codeIndent) })
+    const docs = e.extra.find((l) => /^https:\/\/nextjs\.org/.test(l))
+    const loc = (stack[0]?.match(/\(([^)]+:\d+:\d+)\)/) || e.text.match(/(\.\/\S+:\d+:\d+)/) || [])[1]
+    const lines = ['', '  ' + c.pill(P.red, 'ERROR') + '  ' + c.bold(trunc(e.text, w - 12)),
+      '  ' + c.gray([req && `${req.method} ${req.path} → ${req.status}`, e.time.toLocaleTimeString(), ago(e.time), e.count > 1 && `×${e.count}`, e.digest && `digest ${e.digest}`].filter(Boolean).join(c.dim(' · '))), '']
+    for (const m of msg) lines.push(...wrap(m.trim(), w - 4).map((x) => '  ' + x))
+    if (code.length) {
+      const bw = Math.min(w - 4, Math.max(40, ...code.map((l) => vlen(l) + 4)))
+      const title = loc ? ` ${loc} ` : ''
+      if (msg.length) lines.push('')
+      lines.push('  ' + c.rule('╭─') + c.accent(title) + c.rule('─'.repeat(Math.max(0, bw - 3 - vlen(title))) + '╮'))
+      for (const l of code) {
+        const hot = /^\s*>/.test(l) || /^\s*\|\s*\^/.test(l)
+        const x = trunc(l, bw - 4)
+        lines.push('  ' + c.rule('│ ') + padR(hot ? c.red(x) : c.gray(x), bw - 4) + c.rule(' │'))
+      }
+      lines.push('  ' + c.rule('╰' + '─'.repeat(bw - 2) + '╯'))
+    }
+    if (stack.length || folded) {
+      lines.push('', '  ' + c.bold('Stack'))
+      for (const s of stack) lines.push('  ' + c.dim('│ ') + trunc(s.replace(/^at /, c.dim('at ')).replace(/\(([^)]+)\)/, (_, p) => c.accent(`(${p})`)), w - 6))
+      if (folded) lines.push('  ' + c.dim(`│ … ${folded} framework frames hidden · press a to show`))
+    }
+    if (docs) lines.push('', '  ' + c.gray('Docs ') + c.accent(docs))
+    return { rows: detailBody(h, lines, 'error'), title: 'Last error', hint: 'y copy · a framework frames' }
   }
 
-  function reqRow(r, w, maxMs, sel) {
-    const sc = r.status >= 500 ? c.red : r.status >= 400 ? c.yellow : r.status >= 300 ? c.cyan : c.green
-    const barW = Math.max(0, Math.min(20, w - 60))
-    const bar = barW ? c.blue('▇'.repeat(Math.max(1, Math.round((r.totalMs / (maxMs || 1)) * barW)))) : ''
-    const tc = ui.timestamps ? c.gray(hhmmss(r.time)) + '  ' : ''
-    return [tc + padR(c.bold(r.method), 7) + ' ' + sc(r.status) + ' ' + padR(trunc(r.path, Math.max(10, w - 40 - barW)), Math.max(10, w - 40 - barW)) + ' ' + padR(r.total, 8) + ' ' + bar]
+  function reqRow(r, w, maxMs, header = false) {
+    const tw = ui.timestamps ? TIME_W : 0
+    const need = ui.reqPathW || 24
+    const pathW = Math.max(10, Math.min(need, w - tw - 7 - 6 - 9 - 14))
+    const barW = Math.max(0, Math.min(40, w - tw - 7 - 6 - 1 - pathW - 9 - 4))
+    if (header) return c.dim(' ' + (tw ? padR('TIME', tw) : '') + padR('METHOD', 7) + padR('STATUS', 6) + ' ' + padR('PATH', pathW) + padL('DURATION', 9) + '  ' + (barW ? 'TIME SPENT' : ''))
+    const bar = barW ? miniBar(r, Math.max(1, Math.round((r.totalMs / (maxMs || 1)) * barW))) : ''
+    return ' ' + (tw ? c.dim(padR(hhmmss(r.time), tw)) : '') + (METHOD_COLOR[r.method] || c.fg)(padR(r.method, 7)) + statusColor(r.status)(padR(String(r.status), 6)) + ' ' +
+      padR(trunc(r.path, pathW), pathW) + speedColor(r.totalMs)(padL(r.total, 9)) + '  ' + bar
   }
   function requestsBody(w, h) {
     const items = reqItems()
     const maxMs = Math.max(1, ...items.map((r) => r.totalMs))
-    const rows = items.length ? listBody(w, h, items, (r, i, sel) => reqRow(r, w, maxMs, sel), 'requests') : [c.gray('  no requests yet — open ' + (S.local || 'the app'))]
-    return { rows, title: `requests · ${items.length}${filterTitle('requests', REQ_FILTERS)}` }
+    ui.reqPathW = Math.max(16, ...items.map((r) => vlen(r.path) + 3))
+    if (!items.length) return { rows: empty(session.requests.length ? 'No requests match.' : 'No requests yet.', session.requests.length ? '' : `Open ${S.local || 'the app'} and they'll show up here.`), title: 'Requests' }
+    const rows = [reqRow(null, w, 0, true), ...listBody(w, h - 1, items, (r) => [reqRow(r, w, maxMs)], 'requests')]
+    ui.rowMap = [-1, ...ui.rowMap]
+    const slow = items.filter((r) => r.totalMs >= 500).length, errs = items.filter((r) => r.status >= 400).length
+    return { rows, title: `Requests ${c.dim(items.length)}${filterTitle('requests', REQ_FILTERS)}`, hint: [errs && c.yellow(`${errs} failed`), slow && c.yellow(`${slow} slow`), 'enter trace'].filter(Boolean).join(c.dim(' · ')) }
   }
+
   function requestDetail(w, h) {
     const items = reqItems(), st = vs('requests')
     const r = items[st.sel]
-    if (!r) return { rows: [c.gray('  nothing selected')], title: 'request' }
-    const sc = r.status >= 500 ? c.red : r.status >= 400 ? c.yellow : c.green
-    const lines = [`${c.bold(r.method)} ${r.path}  ${sc(r.status)}  ${c.bold(r.total)}`, c.gray(`${r.time.toLocaleString()} · request #${r.id}`), '', c.bold('Timeline')]
-    const barW = Math.max(10, w - 40)
+    if (!r) return { rows: empty('Nothing selected.'), title: 'Request' }
+    const lines = ['', '  ' + c.pill(r.status >= 500 ? P.red : r.status >= 400 ? P.yellow : P.green, r.status) + '  ' + c.bold((METHOD_COLOR[r.method] || c.fg)(r.method) + ' ' + r.path) + '  ' + speedColor(r.totalMs)(c.bold(r.total)),
+      '  ' + c.gray(`${r.time.toLocaleTimeString()} · ${ago(r.time)} · request #${r.id}`), '']
     const segs = r.timings.length ? r.timings : [{ label: 'total', ms: r.totalMs }]
+    const total = r.totalMs || segs.reduce((a, s) => a + s.ms, 0) || 1
+    const lw = Math.max(...segs.map((s) => s.label.length), 5) + 2
+    const barW = Math.max(10, Math.min(60, w - lw - 16))
+    // stacked overview bar
+    let stacked = ''
+    segs.forEach((s, i) => { stacked += fg(SEG_COLORS[i % SEG_COLORS.length])('█'.repeat(Math.max(1, Math.round((s.ms / total) * barW)))) })
+    lines.push('  ' + c.bold('Where the time went'), '', '  ' + padR('', lw + 2) + padR(stacked, barW + 1) + ' ' + c.bold(padL(r.total, 7)), '')
+    // waterfall
     let offset = 0
-    for (const t of segs) {
-      const start = Math.round((offset / (r.totalMs || 1)) * barW), len = Math.max(1, Math.round((t.ms / (r.totalMs || 1)) * barW))
-      lines.push('  ' + padR(t.label, 18) + ' ' + ' '.repeat(Math.min(start, barW)) + c.blue('█'.repeat(Math.min(len, barW))) + ' ' + c.gray(fmt(t.ms)))
-      offset += t.ms
-    }
+    segs.forEach((s, i) => {
+      const start = Math.round((offset / total) * barW), len = Math.max(1, Math.round((s.ms / total) * barW))
+      const pct = Math.round((s.ms / total) * 100)
+      const track = c.rule('·'.repeat(Math.min(start, barW))) + fg(SEG_COLORS[i % SEG_COLORS.length])('█'.repeat(Math.min(len, barW - Math.min(start, barW) || 1)))
+      lines.push('  ' + fg(SEG_COLORS[i % SEG_COLORS.length])('■ ') + padR(s.label, lw) + padR(track, barW + 1) + ' ' + c.fg(padL(fmt(s.ms), 7)) + c.dim(padL(`${pct}%`, 5)))
+      offset += s.ms
+    })
+    lines.push('  ' + padR('', lw + 2) + c.dim('0' + padL(r.total, barW - 1)))
     const logs = r.logIds.map((id) => session.entries.find((e) => e.id === id)).filter(Boolean)
     const compiles = logs.filter((e) => e.kind === 'compile' || e.kind === 'compiled')
-    if (compiles.length) { lines.push('', c.bold('Compilation')); for (const e of compiles) lines.push('  ' + ICON[e.kind](e.text)) }
-    lines.push('', c.bold(`Logs during this request ${c.gray('(attributed by order)')}`))
+    if (compiles.length) { lines.push('', '  ' + c.bold('Compilation')); for (const e of compiles) lines.push('  ' + c.dim('│ ') + ICON[e.kind](e.text)) }
     const other = logs.filter((e) => !compiles.includes(e))
-    if (!other.length) lines.push(c.gray('  none'))
-    for (const e of other) { lines.push('  ' + ICON[e.kind](e.text)); for (const x of e.extra) lines.push('      ' + c.dim(x)) }
-    return { rows: detailBody(w, h, lines, 'request'), title: `request ${st.sel + 1}/${items.length}  ←/→ prev/next · o open` }
+    lines.push('', '  ' + c.bold('Logs') + c.dim(' printed while handling this request'))
+    if (!other.length) lines.push('  ' + c.dim('│ none'))
+    for (const e of other) { lines.push('  ' + c.dim('│ ') + ICON[e.kind](e.text)); for (const x of e.extra.slice(0, 12)) lines.push('  ' + c.dim('│   ') + c.gray(x)) }
+    return { rows: detailBody(h, lines, 'request'), title: `Request ${c.dim(`${st.sel + 1}/${items.length}`)}`, hint: '←/→ previous/next · o open · y copy' }
   }
 
   function routesBody(w, h) {
     const items = routeItems()
-    const badge = { page: c.green('page'), api: c.magenta('api '), layout: c.gray('lyt '), proxy: c.cyan('prxy'), middleware: c.cyan('mdlw'), instrumentation: c.gray('inst') }
-    const pw = Math.min(48, Math.max(12, ...items.map((r) => r.path.length)) + 2)
-    const rows = items.length ? listBody(w, h, items, (r) => [
-      '  ' + (badge[r.type] || r.type) + '  ' + padR(r.dynamic ? r.path.replace(/(\[[^\]]+\])/g, (m) => c.yellow(m)) : r.path, pw) + ' ' +
-      trunc(c.gray(r.file) + (r.methods.length ? '  ' + c.magenta(r.methods.join(' ')) : '') + (r.slot ? c.gray(' ' + r.slot) : '') + (r.intercept ? c.gray(' (intercepting)') : ''), w - pw - 10),
-    ], 'routes') : [c.gray('  no app/ or pages/ directory found')]
-    const pages = items.filter((r) => r.type === 'page').length, apis = items.filter((r) => r.type === 'api').length
-    return { rows, title: `routes · ${pages} pages · ${apis} handlers  enter/o open · ctrl-r rescan` }
+    if (!items.length) return { rows: empty('No app/ or pages/ directory found.'), title: 'Routes' }
+    const pw = Math.min(44, Math.max(12, ...items.map((r) => r.path.length)) + 3)
+    const counts = Object.fromEntries(ROUTE_GROUPS.map(([k]) => [k, items.filter((r) => r.type === k).length]))
+    const methodPill = (m) => (METHOD_COLOR[m] || c.fg)(m)
+    const hasMethods = items.some((r) => r.methods.length)
+    const rows = listBody(w, h, items, (r, i, sel, prev) => {
+      const out = []
+      if (!prev || prev.type !== r.type) {
+        const label = (ROUTE_GROUPS.find(([k]) => k === r.type) || [, r.type])[1]
+        if (prev) out.push({ text: '' })
+        out.push({ text: '  ' + c.bold(label) + ' ' + c.dim(counts[r.type] ?? '') })
+      }
+      const path = r.path.replace(/(\[[^\]]+\])/g, (m) => c.yellow(m))
+      const tags = [r.methods.map(methodPill).join(' '), r.slot && c.gray(r.slot), r.intercept && c.gray('intercepting'), r.router === 'pages' && r.type !== 'api' && c.dim('pages router')].filter(Boolean).join('  ')
+      out.push('    ' + padR(path, pw) + (hasMethods ? padR(tags, 14) : tags ? tags + '  ' : '') + c.dim(r.file))
+      return out
+    }, 'routes')
+    return { rows, title: `Routes ${c.dim(`${counts.page} pages · ${counts.api} handlers`)}`, hint: 'enter/o open in browser · y copy URL · ctrl-r rescan' }
   }
 
-  function infoLines(w) {
+  function infoBody(w, h) {
     const pub = session.publicURL()
     const qrTarget = pub || S.network || S.local
-    const kv = (k, v) => '  ' + c.gray(padR(k, 14)) + v
     const up = Math.round((Date.now() - S.sessionStartedAt) / 1000)
-    const lines = [c.bold('Versions'),
-      kv('Next.js', S.version || '?'), kv('Bundler', S.bundler || '?'), kv('React', opts.versions?.react || '?'), kv('Node', process.version), kv('Package mgr', opts.versions?.pm || '?'),
-      '', c.bold('URLs'), kv('Local', S.local || '…'), kv('Network', S.network || c.gray('not exposed (use --public)')),
-      kv('Public', pub || c.gray('none (use --tunnel or --publicURL)')),
-      '', c.bold('Session'), kv('App', S.appName), kv('Directory', session.cwd), kv('TUI pid', String(process.pid)), kv('next pid', String(session.child?.pid ?? '-')),
-      kv('Uptime', `${Math.floor(up / 60)}m ${up % 60}s`), kv('Restarts', String(S.restarts)),
-      kv('Startup', [S.configMs && `config ${S.configMs}`, S.readyIn && `ready ${S.readyIn}`, S.firstCompile && `first page ${S.firstCompile.replace(/^.*in /, '')}`].filter(Boolean).join(' · ') || '…'),
+    const section = (t) => '  ' + c.bold(t)
+    const left = [
+      '', section('Versions'), kv('Next.js', c.bold(S.version || '?')), kv('Bundler', S.bundler || '?'), kv('React', opts.versions?.react || '?'), kv('Node.js', process.version), kv('Package mgr', opts.versions?.pm || '?'),
+      '', section('URLs'), kv('Local', c.accent(S.local || '…')), kv('Network', S.network || c.dim('not exposed · use --public')), kv('Public', pub ? c.green(pub) : c.dim('none · use --tunnel')),
+      '', section('Session'), kv('App', S.appName), kv('Directory', trunc(session.cwd.replace(process.env.HOME || '\0', '~'), 48)),
+      kv('Processes', `next-tui ${process.pid} · next ${session.child?.pid ?? '–'}`), kv('Uptime', `${Math.floor(up / 60)}m ${up % 60}s`), kv('Restarts', String(S.restarts)),
+      kv('Startup', [S.configMs && `config ${S.configMs}`, S.readyIn && `ready ${S.readyIn}`, S.firstCompile && `first page ${S.firstCompile.replace(/^.*in /, '')}`].filter(Boolean).join(c.dim(' · ')) || '…'),
       ...(S.envFiles ? [kv('Env files', S.envFiles)] : []), ...(S.experiments.length ? [kv('Experiments', S.experiments.join(', '))] : []),
       ...(opts.extraInfo || []).map(([k, v]) => kv(k, v)),
     ]
+    let qr = []
     if (qrTarget) {
-      lines.push('', c.bold('Scan to open ') + c.gray(qrTarget))
-      try { for (const l of renderUnicodeCompact(qrTarget, { border: 1 }).split('\n')) lines.push('  ' + l) } catch {}
-      if (!pub && !S.network) lines.push(c.gray('  (local URL only works on this machine — use --public or --tunnel for phones)'))
+      try { qr = renderUnicodeCompact(qrTarget, { border: 1 }).split('\n') } catch {}
+      qr = ['', '  ' + c.bold('Scan to open'), '  ' + c.dim(trunc(qrTarget, 40)), '', ...qr.map((l) => '  ' + l)]
+      if (!pub && !S.network) qr.push('', '  ' + c.dim('Local URL only works on this machine.'), '  ' + c.dim('Use --public or --tunnel for phones.'))
     }
-    return lines
+    const lw = 66
+    let lines
+    if (qr.length && w >= lw + 34) {
+      lines = []
+      for (let i = 0; i < Math.max(left.length, qr.length); i++) lines.push(padR(left[i] || '', lw) + (qr[i] || ''))
+    } else lines = [...left, ...qr]
+    return { rows: detailBody(h, lines, 'info'), title: 'Info', hint: 'y copy URL · Y copy as table' }
   }
   const infoText = () => {
     const rows = [['Next.js', S.version], ['Bundler', S.bundler], ['React', opts.versions?.react], ['Node', process.version], ['Package manager', opts.versions?.pm],
@@ -270,77 +451,94 @@ export function runTui(session, opts = {}) {
   }
 
   const HELP = [
-    ['r', 'restart the dev server'], ['R', 'restart with a cleared .next cache'], ['o', 'open the app in the browser'], ['y', 'copy server URL (in views: copy selected row)'],
-    ['Y', 'in views: copy every row matching filter/search'], ['i', 'versions, URLs, QR code, session info'], ['l', 'browse log history'], ['e', 'show the last error in full'],
-    ['n', 'browse served requests (enter: trace)'], ['p', 'browse pages and route handlers'], ['c', 'clear logs, requests and the console'], ['T', 'toggle timestamps'],
-    ['t', 'take over when another next dev is running'], ['/', 'search (in views)'], ['f', 'cycle filter (in views)'], ['↑↓ j k', 'move / scroll'], ['enter', 'open selected item'],
-    ['← →', 'previous / next item in detail views'], ['esc', 'back'], ['?', 'toggle this help'], ['q', 'quit'],
+    ['Server', [['r', 'restart'], ['R', 'restart with clean cache'], ['o', 'open in browser'], ['y', 'copy URL'], ['c', 'clear logs + requests'], ['t', 'take over other next dev']]],
+    ['Views', [['i', 'info + QR code'], ['l', 'log history'], ['e', 'last error'], ['n', 'requests + timings'], ['p', 'pages + routes'], ['?', 'this help']]],
+    ['In a view', [['↑ ↓', 'move'], ['enter', 'open'], ['← →', 'previous / next'], ['/', 'search'], ['f', 'filter'], ['y Y', 'copy row / all'], ['esc', 'back']]],
+    ['Anywhere', [['T', 'toggle timestamps'], ['g G', 'top / bottom'], ['PgUp PgDn', 'page'], ['q', 'quit']]],
   ]
-  const helpLines = () => ['', c.bold('  Keyboard shortcuts'), '', ...HELP.map(([k, d]) => '  ' + c.cyan(padR(k, 10)) + d)]
-
-  function filterTitle(name, names) {
-    const st = vs(name)
-    return (st.filter ? ` · ${names[st.filter]}` : '') + (st.query || st.searching ? ` · /${st.query}${st.searching ? '▌' : ''}` : '')
+  function helpBody(w, h) {
+    const card = ([title, keys]) => { const kw = Math.max(...keys.map(([k]) => k.length)) + 3; return [c.bold(c.accent(title)), '', ...keys.map(([k, d]) => padR(c.key(k), kw) + ' ' + c.gray(d))] }
+    const cards = HELP.map(card)
+    const colW = 40, cols = Math.max(1, Math.min(2, Math.floor((w - 4) / colW)))
+    const lines = ['']
+    for (let i = 0; i < cards.length; i += cols) {
+      const group = cards.slice(i, i + cols)
+      const n = Math.max(...group.map((g) => g.length))
+      for (let j = 0; j < n; j++) lines.push('  ' + group.map((g) => padR(g[j] || '', colW)).join(''))
+      lines.push('')
+    }
+    lines.push('  ' + c.dim('Mouse: scroll and click to select in list views.'))
+    return { rows: detailBody(h, lines, 'help'), title: 'Keyboard shortcuts' }
   }
 
   // ---------- panel ----------
   function panel(w) {
     ui.tick++
-    const badge = {
-      starting: c.yellow(`${SPIN[ui.tick % SPIN.length]} Starting`), ready: c.green('● Ready'), compiling: c.cyan(`${SPIN[ui.tick % SPIN.length]} Compiling`),
-      error: c.red('✖ Error'), restarting: c.magenta(`${SPIN[ui.tick % SPIN.length]} Restarting`), exited: c.gray('■ Stopped'),
+    const spin = SPIN[ui.tick % SPIN.length]
+    const pill = {
+      starting: c.pill(P.yellow, `${spin} STARTING`), ready: c.pill(P.green, '● READY'), compiling: c.pill(P.accent, `${spin} COMPILING`),
+      error: c.pill(P.red, '✖ ERROR'), restarting: c.pill(P.magenta, `${spin} RESTARTING`), exited: c.pill(P.gray, '■ STOPPED'),
     }[S.status]
     const elapsed = ((Date.now() - S.startedAt) / 1000).toFixed(1)
-    const stage = S.status === 'starting' || S.status === 'restarting' ? c.gray(` ${S.stage} · ${elapsed}s`)
-      : S.stage && S.status === 'ready' ? c.gray(` · ${S.stage}`) : S.stage && S.status === 'compiling' ? c.gray(` ${S.stage}`) : ''
-    const left = ` ${c.bold('▲ Next.js')}${S.version ? ' ' + c.gray(S.version) : ''}${S.bundler ? c.gray(' · ' + S.bundler) : ''}   ${badge}${stage}`
-    const title = trunc(left, w - vlen(S.appName) - 2)
-    const l1 = title + ' '.repeat(Math.max(1, w - vlen(title) - vlen(S.appName) - 1)) + c.gray(S.appName)
-    const pub = session.publicURL()
-    const l2 = trunc(` ${c.cyan('➜')} ${c.gray('Local')} ${S.local ? c.bold(c.cyan(S.local)) : c.gray('…')}` + (S.network ? `  ${c.gray('Network')} ${S.network}` : '') + (pub ? `  ${c.gray('Public')} ${c.green(pub)}` : ''), w)
+    const stage = /starting|restarting|compiling/.test(S.status) && S.stage ? ' ' + c.gray(`${S.stage}${S.status === 'compiling' ? '' : ` · ${elapsed}s`}`) : ''
+    const left = ` ${c.bold('▲ Next.js')} ${c.gray(S.version || '')}${S.bundler ? c.dim(' · ') + c.gray(S.bundler) : ''}  ${pill}${stage}`
     const stats = [
-      S.readyIn ? `ready ${S.readyIn}` : null, S.firstCompile ? `first page ${S.firstCompile.replace(/^.*in /, '')}` : null,
-      `${S.reqs} req`, S.warns ? c.yellow(`${S.warns} warn`) : null, S.errs ? c.red(`${S.errs} err`) : null,
-    ].filter(Boolean).join(c.gray(' · '))
-    const rs = S.restart ? `   ${c.magenta('↻')} ${c.magenta(S.restart.reason)} ${c.gray(hhmmss(S.restart.time))}` : ''
-    const l3 = trunc(` ${c.gray('⏱')} ${stats}${rs}`, w)
-    return [l1, l2, l3, ui.flash ? ' ' + c.green(ui.flash) : keysLine(w)]
+      S.readyIn && c.gray('ready ') + c.fg(S.readyIn), `${c.fg(S.reqs)} ${c.gray('req')}`,
+      S.warns ? c.yellow(`${S.warns} warn`) : null, S.errs ? c.red(`${S.errs} err`) : null,
+    ].filter(Boolean).join(c.dim(' · '))
+    const right = stats + '  ' + c.dim(S.appName) + ' '
+    const l1 = vlen(left) + vlen(right) + 1 <= w ? left + ' '.repeat(w - vlen(left) - vlen(right)) + right : trunc(left, w)
+    const pub = session.publicURL()
+    const l2 = trunc(` ${c.accent('➜')} ${c.gray('Local')}   ${S.local ? c.bold(c.accent(S.local)) : c.dim('…')}` + (S.network ? `   ${c.gray('Network')} ${c.fg(S.network)}` : '') + (pub ? `   ${c.gray('Public')} ${c.green(pub)}` : ''), w)
+    const tip = TIPS[ui.tip % TIPS.length]
+    const l3 = trunc(S.restart
+      ? ` ${c.magenta('↻')} ${c.gray('restarted ' + ago(S.restart.time))} ${c.dim('·')} ${c.magenta(S.restart.reason)}`
+      : ` ${c.dim('✦')} ${c.dim('tip: press')} ${c.gray(tip[0])} ${c.dim('to ' + tip[1])}`, w)
+    return [l1, l2, l3, ui.flash ? toastLine(w) : keysLine(w)]
+  }
+  function toastLine(w) {
+    const { msg, kind } = ui.flash
+    return ' ' + c.pill(kind === 'error' ? P.red : kind === 'info' ? P.accent : P.green, (kind === 'error' ? '✖ ' : kind === 'info' ? '◆ ' : '✓ ') + msg)
   }
   function keysLine(w) {
-    const k = (key, d) => c.inv(` ${key} `) + ' ' + c.gray(d)
     const sets = {
-      main: [['r', 'restart'], ['o', 'open'], ['y', 'copy url'], ['i', 'info'], ['l', 'logs'], ['e', 'error'], ['n', 'requests'], ['p', 'routes'], ['c', 'clear'], ['?', 'help'], ['q', 'quit']],
+      main: [['r', 'restart'], ['o', 'open'], ['y', 'copy'], ['i', 'info'], ['l', 'logs'], ['e', 'error'], ['n', 'requests'], ['p', 'routes'], ['c', 'clear'], ['?', 'help'], ['q', 'quit']],
       list: [['esc', 'back'], ['↑↓', 'select'], ['enter', 'open'], ['/', 'search'], ['f', 'filter'], ['y', 'copy'], ['Y', 'copy all'], ['?', 'help']],
       detail: [['esc', 'back'], ['←→', 'prev/next'], ['↑↓', 'scroll'], ['y', 'copy'], ['?', 'help']],
-      other: [['esc', 'back'], ['↑↓', 'scroll'], ['y', 'copy'], ['Y', 'copy all'], ['q', 'quit']],
+      other: [['esc', 'back'], ['↑↓', 'scroll'], ['y', 'copy'], ['q', 'quit']],
     }
-    const set = ui.view === 'main' ? sets.main : ['logs', 'requests', 'routes'].includes(ui.view) ? sets.list : ['log', 'request'].includes(ui.view) ? sets.detail : sets.other
+    const set = [...(ui.view === 'main' ? sets.main : ['logs', 'requests', 'routes'].includes(ui.view) ? sets.list : ['log', 'request'].includes(ui.view) ? sets.detail : sets.other)]
+    if (ui.view === 'routes') set.splice(1, 1)
     if (S.conflictPid && ui.view === 'main') set.unshift(['t', `take over pid ${S.conflictPid}`])
+    if (S.errs && ui.view === 'main') { const i = set.findIndex(([k]) => k === 'e'); if (i > 0) set.splice(i, 1, ['e', c.red('error')]) }
     let line = ''
-    for (const [a, b] of set) { const add = (line ? '  ' : ' ') + k(a, b); if (vlen(line + add) > w) break; line += add }
+    for (const [a, b] of set) { const add = (line ? '  ' : ' ') + c.key(a) + ' ' + (strip(b) === b ? c.gray(b) : b); if (vlen(line + add) > w) break; line += add }
     return line
   }
 
   // ---------- frame ----------
   function render() {
     const w = out.columns || 80, h = out.rows || 24
-    if (w < 40 || h < 10) { out.write('\x1b[H\x1b[2J' + c.yellow('terminal too small for next-tui') + '\n' + c.gray(`${w}x${h} — need 40x10, q to quit`)); return }
+    if (w < 40 || h < 10) { out.write('\x1b[H\x1b[2J' + c.yellow('Terminal too small for next-tui') + '\r\n' + c.gray(`${w}×${h} — needs at least 40×10. q quits.`)); return }
     const p = panel(w)
     const bodyH = h - p.length - 1
     const body = {
       main: () => mainBody(w, bodyH), logs: () => logsBody(w, bodyH), log: () => logDetail(w, bodyH), error: () => errorBody(w, bodyH),
       requests: () => requestsBody(w, bodyH), request: () => requestDetail(w, bodyH), routes: () => routesBody(w, bodyH),
-      info: () => ({ rows: detailBody(w, bodyH, infoLines(w), 'info'), title: 'info  y copy url · Y copy info table' }),
-      help: () => ({ rows: detailBody(w, bodyH, helpLines(), 'help'), title: 'help' }),
+      info: () => infoBody(w, bodyH), help: () => helpBody(w, bodyH),
     }[ui.view]()
     if (!['logs', 'requests', 'routes'].includes(ui.view)) ui.rowMap = []
     const rows = body.rows.slice(0, bodyH)
-    // main view: logs sit just above the panel (bottom-aligned); views: top-aligned
     const pad = Array(Math.max(0, bodyH - rows.length)).fill('')
     const content = ui.view === 'main' ? [...pad, ...rows] : [...rows, ...pad]
     ui.bodyOffset = ui.view === 'main' ? pad.length : 0
+    // rule between body and panel: view title on the left, contextual hint on the right
     const t = body.title ? ` ${body.title} ` : ''
-    const rule = c.gray('─'.repeat(2)) + (t ? c.bold(trunc(t, w - 4)) : '') + c.gray('─'.repeat(Math.max(0, w - 2 - vlen(t))))
+    const hint = body.hint ? ` ${body.hint} ` : ''
+    const tw = vlen(t), hw = vlen(hint)
+    const rule = tw + hw + 6 <= w
+      ? c.rule('──') + c.bold(t) + c.rule('─'.repeat(w - 4 - tw - hw)) + c.gray(hint) + c.rule('──')
+      : c.rule('──') + c.bold(trunc(t, w - 4)) + c.rule('─'.repeat(Math.max(0, w - 2 - Math.min(tw, w - 4))))
     const frame = [...content.map((r) => trunc(r, w)), rule, ...p].map((l) => l + '\x1b[0m\x1b[K').join('\r\n')
     out.write('\x1b[?2026h\x1b[H' + frame + '\x1b[J\x1b[?2026l')
   }
@@ -348,7 +546,7 @@ export function runTui(session, opts = {}) {
   const schedule = () => { if (!pending) pending = setTimeout(() => { pending = null; render() }, 24) }
   session.on('change', schedule)
 
-  function flash(msg) { ui.flash = msg; clearTimeout(ui.flashT); ui.flashT = setTimeout(() => { ui.flash = ''; schedule() }, 1800); schedule() }
+  function flash(msg, kind = 'ok') { ui.flash = { msg, kind }; clearTimeout(ui.flashT); ui.flashT = setTimeout(() => { ui.flash = null; schedule() }, 1800); schedule() }
   function go(view) {
     if (view === ui.view) return back()
     if (view === 'routes') ui.routes = null
@@ -362,11 +560,11 @@ export function runTui(session, opts = {}) {
   function setMouse(on) { if (on === mouseOn) return; mouseOn = on; out.write(on ? '\x1b[?1000h\x1b[?1006h' : '\x1b[?1000l\x1b[?1006l') }
 
   function copy(text, what) {
-    if (!text) return flash('nothing to copy')
+    if (!text) return flash('nothing to copy', 'error')
     const limit = 64 * 1024
     let t = text
     if (t.length > limit) { t = t.slice(-limit); t = t.slice(t.indexOf('\n') + 1); what += ' (newest rows only)' }
-    flash(copyText(t) ? `copied ${what}` : 'clipboard unavailable')
+    copyText(t) ? flash(`copied ${what}`) : flash('clipboard unavailable', 'error')
   }
   const entryText = (e) => [`${hhmmss(e.time)} ${e.text}${e.count > 1 ? ` ×${e.count}` : ''}`, ...e.extra].join('\n')
   const reqText = (r) => `${hhmmss(r.time)} ${r.method} ${r.path} ${r.status} ${r.total}${r.raw ? ` (${r.raw})` : ''}`
@@ -379,7 +577,6 @@ export function runTui(session, opts = {}) {
   function onKey(k) {
     const view = ui.view
     const st = vs(view === 'log' ? 'logs' : view === 'request' ? 'requests' : view)
-    // search typing
     if (['logs', 'requests', 'routes'].includes(view) && st.searching) {
       if (k === '\r' || k === '\x1b') st.searching = false
       else if (k === '\x7f' || k === '\b') st.query = st.query.slice(0, -1)
@@ -391,20 +588,20 @@ export function runTui(session, opts = {}) {
     const items = view === 'logs' || view === 'log' ? logItems() : view === 'requests' || view === 'request' ? reqItems() : view === 'routes' ? routeItems() : []
     const h = (out.rows || 24) - 6
     switch (k) {
-      case 'r': session.restart('manual'); return flash('restarting…')
-      case 'R': session.restart('manual, cache cleared', { clean: true }); return flash('restarting with a clean .next cache…')
+      case 'r': session.restart('manual'); return flash('restarting…', 'info')
+      case 'R': session.restart('manual, cache cleared', { clean: true }); return flash('restarting with a clean .next cache…', 'info')
       case 'o':
         if (view === 'routes' || view === 'request') {
           const it = items[st.sel]
-          if (it && S.local) { if (it.dynamic) return flash('dynamic route — open a concrete URL'); openUrl(S.local.replace(/\/$/, '') + it.path); return flash(`opening ${it.path}`) }
+          if (it && S.local) { if (it.dynamic) return flash('dynamic route: open a concrete URL instead', 'error'); openUrl(S.local.replace(/\/$/, '') + it.path); return flash(`opening ${it.path}`, 'info') }
         }
-        openUrl(session.publicURL() || S.local || 'http://localhost:3000'); return flash(`opening ${S.local}`)
+        openUrl(session.publicURL() || S.local || 'http://localhost:3000'); return flash(`opening ${session.publicURL() || S.local}`, 'info')
       case 'y': {
-        if (view === 'logs' || view === 'log') { const e = items[st.sel]; return e ? copy(entryText(e), 'log entry') : flash('nothing selected') }
-        if (view === 'requests' || view === 'request') { const r = items[st.sel]; return r ? copy(reqText(r), 'request') : flash('nothing selected') }
-        if (view === 'routes') { const r = items[st.sel]; return r ? copy(S.local.replace(/\/$/, '') + r.path, 'route URL') : flash('nothing selected') }
-        if (view === 'error') { const e = session.lastError(); return e ? copy(entryText(e), 'error') : flash('no error') }
-        return copy(session.publicURL() || S.local, 'URL')
+        if (view === 'logs' || view === 'log') { const e = items[st.sel]; return e ? copy(entryText(e), 'log entry') : flash('nothing selected', 'error') }
+        if (view === 'requests' || view === 'request') { const r = items[st.sel]; return r ? copy(reqText(r), 'request') : flash('nothing selected', 'error') }
+        if (view === 'routes') { const r = items[st.sel]; return r ? copy(S.local.replace(/\/$/, '') + r.path, 'route URL') : flash('nothing selected', 'error') }
+        if (view === 'error') { const e = session.lastError(); return e ? copy(entryText(e), 'error') : flash('no error to copy', 'error') }
+        return copy(session.publicURL() || S.local, session.publicURL() || S.local)
       }
       case 'Y':
         if (view === 'logs') return copy(items.map(entryText).join('\n'), `${items.length} log entries`)
@@ -419,11 +616,11 @@ export function runTui(session, opts = {}) {
       case 'p': return go('routes')
       case '?': case 'h': return go('help')
       case 'T': ui.timestamps = !ui.timestamps; return schedule()
-      case 'c': session.clear(); ui.mainScroll = 0; for (const v of Object.values(ui.v)) Object.assign(v, { sel: -1, top: 0, scroll: 0 }); out.write('\x1b[2J'); return flash('cleared')
+      case 'c': session.clear(); ui.mainScroll = 0; ui.tip++; for (const v of Object.values(ui.v)) Object.assign(v, { sel: -1, top: 0, scroll: 0 }); out.write('\x1b[2J'); return flash('cleared')
       case 't':
         if (!S.conflictPid) return
         try { process.kill(S.conflictPid, 'SIGTERM') } catch {}
-        flash(`stopped pid ${S.conflictPid}, taking over…`)
+        flash(`stopped pid ${S.conflictPid}, taking over…`, 'info')
         S.conflictPid = 0
         return setTimeout(() => session.restart('took over existing dev server'), 800)
       case 'a': if (view === 'error') { vs('error').showFramework = !vs('error').showFramework; return schedule() } return
@@ -453,15 +650,14 @@ export function runTui(session, opts = {}) {
         return schedule()
       }
     }
-    // mouse (SGR): \x1b[<b;x;yM
     const m = k.match(/^\x1b\[<(\d+);(\d+);(\d+)([Mm])$/)
     if (m) {
       const [b, , y, type] = [+m[1], +m[2], +m[3], m[4]]
-      if (b === 64) return onKey(['logs', 'requests', 'routes', 'main'].includes(view) ? '\x1b[A' : 'k')
+      if (b === 64) return onKey('\x1b[A')
       if (b === 65) return onKey('\x1b[B')
       if (b === 0 && type === 'M' && ui.rowMap.length) {
         const idx = ui.rowMap[y - 1 - (ui.bodyOffset || 0)]
-        if (idx !== undefined) { if (st.sel === idx) return onKey('\r'); st.sel = idx; return schedule() }
+        if (idx !== undefined && idx >= 0) { if (st.sel === idx) return onKey('\r'); st.sel = idx; return schedule() }
       }
     }
   }
@@ -473,13 +669,15 @@ export function runTui(session, opts = {}) {
   process.stdin.resume()
   process.stdin.on('data', (d) => { for (const k of d.match(/\x1b\[<\d+;\d+;\d+[Mm]|\x1b\[[0-9;]*[~A-Za-z]|\x1b[^[]|[\s\S]/gu) || []) onKey(k) })
   out.on('resize', () => { out.write('\x1b[2J'); schedule() })
-  const spinner = setInterval(() => { if (/starting|compiling|restarting/.test(S.status)) schedule() }, 100)
+  const spinner = setInterval(() => { if (/starting|compiling|restarting/.test(S.status) || (S.reqs === 0 && ui.view === 'main')) schedule() }, 100)
   spinner.unref()
+  const tipTimer = setInterval(() => { ui.tip++; schedule() }, 12000)
+  tipTimer.unref()
   render()
 
   return {
     restore() {
-      clearInterval(spinner)
+      clearInterval(spinner); clearInterval(tipTimer)
       setMouse(false)
       try { process.stdin.setRawMode(false) } catch {}
       out.write('\x1b[?25h\x1b[?1049l')
