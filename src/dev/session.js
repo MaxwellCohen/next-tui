@@ -185,9 +185,17 @@ export class DevSession extends EventEmitter {
       Object.assign(s, { status: 'ready', readyIn: m[1], readyAt: Date.now(), stage: s.firstCompile ? '' : 'waiting for first request' })
       return this.#push('ready', `Ready in ${m[1]}`)
     }
-    if ((m = t.match(/^○ Compiling (.+?)(?: \.\.\.)?$/))) { s.status = 'compiling'; s.stage = `compiling ${m[1]}`; return this.#push('compile', `Compiling ${m[1]}…`) }
+    if ((m = t.match(/^○ Compiling (.+?)(?: \.\.\.)?$/))) {
+      s.status = 'compiling'; s.stage = `compiling ${m[1]}`
+      // webpack (e.g. `Compiling /_error`) doesn't always print a matching "Compiled" line
+      clearTimeout(this.compileTimer)
+      this.compileTimer = setTimeout(() => { if (s.status === 'compiling') { s.status = 'ready'; s.stage = ''; this.changed() } }, 10000)
+      this.compileTimer.unref?.()
+      return this.#push('compile', `Compiling ${m[1]}…`)
+    }
     if ((m = t.match(/^✓ Compiled(.*)/))) {
-      if (s.status !== 'error') s.status = 'ready'
+      s.status = 'ready' // a successful compile means the code error is gone
+      clearTimeout(this.compileTimer)
       s.lastCompile = m[1].trim(); if (!s.firstCompile) s.firstCompile = s.lastCompile
       s.stage = ''
       return this.#push('compiled', `Compiled ${m[1].trim()}`)
@@ -208,6 +216,9 @@ export class DevSession extends EventEmitter {
     }
     if (/^⨯ Another next dev server is already running/.test(t)) { s.errs++; return this.#push('error', 'Another next dev server is already running — press t to take over') }
     if ((m = t.match(/^- PID:\s+(\d+)/))) { s.conflictPid = +m[1]; return this.changed() }
+    // other ✓ / ○ notices (e.g. "✓ Generated AGENTS.md" in 16.3+) are status lines, not app logs
+    if (/^✓ /.test(t)) return this.#push('compiled', t.slice(2))
+    if (/^○ /.test(t)) return this.#push('compile', t.slice(2))
     if (/^⚠/.test(t)) { s.warns++; return this.#push('warn', t.replace(/^⚠\s*/, '')) }
     if (/^(⨯|✗|\[?Error\]?:|TypeError:|ReferenceError:|SyntaxError:|RangeError:|Module not found|Unhandled Rejection|uncaughtException)/.test(t)) {
       s.errs++; s.status = 'error'
@@ -223,6 +234,7 @@ export class DevSession extends EventEmitter {
     s.reqs++
     if (!s.firstCompile) s.firstCompile = `${path} in ${total}`
     if (s.stage === 'waiting for first request') s.stage = ''
+    if (s.status === 'compiling') { s.status = 'ready'; s.stage = '' }
     if (status >= 500) { s.errs++ } else if (s.status === 'error' && status < 400) s.status = 'ready'
     const timings = []
     if (rest) for (const part of rest.split(/,\s*/)) { const mm = part.match(/^([\w.\- ]+):\s*([\d.]+)(ms|s|µs)/); if (mm) timings.push({ label: mm[1], ms: +mm[2] * (mm[3] === 's' ? 1000 : mm[3] === 'µs' ? 0.001 : 1) }) }

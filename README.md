@@ -46,7 +46,7 @@ Press `i` for versions, URLs, startup timings, and a QR code to open the app on 
 ## Requirements
 
 - Node.js 20 or later. Node.js 22.6 or later is needed to show which `next.config.ts` keys changed. Older versions report only that the file changed.
-- A Next.js project with `next` installed. Tested with Next.js 16.5 and Turbopack. Other versions and webpack may work, but some log lines may show as plain text.
+- A Next.js 16 project with `next` installed. Tested with the latest release of every Next.js 16 minor version (16.0 through 16.5), with both Turbopack and webpack. Next.js 15 and older may work, but some log lines may show as plain text.
 - Optional: [`cloudflared`](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) for `--tunnel`.
 
 ## Add it to an existing project
@@ -104,7 +104,7 @@ npx --allow-git=root github:MaxwellCohen/next-tui dev
 
 Pass any `dev` flags after `dev`, for example `pnpm dlx github:MaxwellCohen/next-tui dev -p 4000`. Other commands work the same way, for example `pnpm dlx github:MaxwellCohen/next-tui info`.
 
-To update to the latest commit later, run the install command from step 2 again. To pin a version, add a commit or tag to the spec, for example `github:MaxwellCohen/next-tui#v0.3.0`.
+To update to the latest commit later, run the install command from step 2 again. To pin a version, add a commit or tag to the spec, for example `github:MaxwellCohen/next-tui#v0.3.1`.
 
 ## Keyboard shortcuts
 

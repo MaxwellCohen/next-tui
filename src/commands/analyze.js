@@ -12,9 +12,11 @@ export const meta = {
 export async function run({ cwd, flags, rest }) {
   const [bin, pre] = nextBin(cwd)
   const next = pkgVersion(cwd, 'next')
-  if (flags.json) log.warn(`--json is not supported by the analyzer; ignoring.${versionGte(next, 16, 1) ? ` Try ${c.cyan('next experimental-analyze export')}.` : ''}`)
+  // Next 16.1–16.3 ship `next experimental-analyze`; 16.4 renamed it to `next analyze`
+  const sub = versionGte(next, 16, 4) ? 'analyze' : 'experimental-analyze'
+  if (flags.json) log.warn(`--json is not supported by the analyzer; ignoring.${versionGte(next, 16, 1) ? ` Try ${c.cyan(`next ${sub} export`)}.` : ''}`)
   if (versionGte(next, 16, 1)) {
-    process.exitCode = await exec(bin, [...pre, 'experimental-analyze', ...rest], { cwd })
+    process.exitCode = await exec(bin, [...pre, sub, ...rest], { cwd })
   } else if (pkgVersion(cwd, '@next/bundle-analyzer')) {
     log.info('Using @next/bundle-analyzer (it must wrap your next.config).')
     process.exitCode = await exec(bin, [...pre, 'build', ...rest], { cwd, env: { ...process.env, ANALYZE: 'true' } })
