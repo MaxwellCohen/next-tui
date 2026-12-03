@@ -32,30 +32,46 @@ const globalArgs = {
   help: { type: 'boolean', alias: 'h', description: 'Show help' },
 }
 
+// `next` flags that take a separate value; any other unknown flag is treated as boolean so it can't
+// swallow the project directory (e.g. `next-tui dev --turbopack ./app`)
+const NEXT_VALUE_FLAGS = new Set(['--experimental-https-key', '--experimental-https-cert', '--experimental-https-ca', '--experimental-upload-trace',
+  '--keepAliveTimeout', '--hostname', '--port', '--experimental-build-mode', '--debug-build-paths', '--experimental-debug-memory-usage'])
+
 export function parseArgs(argv, spec) {
   const all = { ...globalArgs, ...spec }
   const byAlias = {}
   for (const [k, v] of Object.entries(all)) for (const a of [].concat(v.alias || [])) byAlias[a] = k
-  const flags = {}, positionals = [], rest = [], unknown = []
+  const flags = {}, positionals = [], rest = [], unknown = [], errors = []
   for (const [k, v] of Object.entries(all)) if (v.default !== undefined) flags[k] = v.default
   for (let i = 0; i < argv.length; i++) {
-    const tok = argv[i]
+    let tok = argv[i]
     if (tok === '--') { rest.push(...argv.slice(i + 1)); break }
-    let m = tok.match(/^--?([^=]+)(?:=(.*))?$/)
-    if (!m || tok === '-') { positionals.push(tok); continue }
+    // `-p3000` → `-p 3000` for known single-letter aliases of value flags
+    const sm = tok.match(/^-([a-zA-Z])(.+)$/)
+    if (sm && byAlias[sm[1]] && all[byAlias[sm[1]]].type === 'string' && !sm[2].startsWith('=')) tok = `-${sm[1]}=${sm[2]}`
+    const m = tok.match(/^--?([^=]+)(?:=(.*))?$/)
+    if (!m || tok === '-' || /^-\d/.test(tok)) { positionals.push(tok); continue }
     let [, name, val] = m
     const short = !tok.startsWith('--')
     if (short) name = byAlias[name] ?? name
     let neg = false
     if (!all[name] && name.startsWith('no-') && all[name.slice(3)]) { name = name.slice(3); neg = true }
     const def = all[name]
-    if (!def) { unknown.push(name); rest.push(tok); if (val === undefined && argv[i + 1] && !argv[i + 1].startsWith('-') && !short) { /* keep value with unknown flag */ rest.push(argv[++i]) } continue }
-    if (def.type === 'boolean') flags[name] = neg ? false : val === undefined ? true : !/^(false|0|no)$/.test(val)
-    else if (val !== undefined) flags[name] = val
-    else if (argv[i + 1] !== undefined && !argv[i + 1].startsWith('-')) flags[name] = argv[++i]
-    else flags[name] = true // e.g. `--profile` / `--inspect` used bare
+    if (!def) {
+      unknown.push(name); rest.push(tok)
+      if (val === undefined && NEXT_VALUE_FLAGS.has(tok) && argv[i + 1] !== undefined && !argv[i + 1].startsWith('-')) rest.push(argv[++i])
+      continue
+    }
+    const next = argv[i + 1]
+    if (def.type === 'boolean') {
+      if (val === undefined && /^(true|false)$/.test(next ?? '')) val = argv[++i] // `--tui false`
+      flags[name] = neg ? false : val === undefined ? true : !/^(false|0|no)$/i.test(val)
+    } else if (val !== undefined) flags[name] = val
+    else if (next !== undefined && !next.startsWith('-')) flags[name] = argv[++i]
+    else if (def.optionalValue) flags[name] = true // e.g. bare `--inspect`
+    else errors.push(`--${name} needs a value`)
   }
-  return { flags, positionals, rest, unknown, spec: all }
+  return { flags, positionals, rest, unknown, errors, spec: all }
 }
 
 export function printHelp(meta) {
@@ -109,6 +125,7 @@ export async function main(argv = process.argv.slice(2)) {
   }
   const mod = await commands[name]()
   const parsed = parseArgs(rest, mod.meta.args || {})
+  if (parsed.errors.length) { for (const e of parsed.errors) log.error(e); process.exitCode = 1; return }
   if (parsed.flags.help) return printHelp(mod.meta)
   for (const u of parsed.unknown) {
     const s = suggest(u, Object.keys(parsed.spec))

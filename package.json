@@ -28,5 +28,8 @@
     "cli",
     "tui",
     "dev-server"
-  ]
+  ],
+  "scripts": {
+    "fuzz": "node test/fuzz.mjs"
+  }
 }

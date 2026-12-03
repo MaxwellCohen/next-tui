@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { c, log, nextBin, buildDir, readLock, removeLock, dotenvEnv } from '../utils.js'
+import { c, log, nextBin, buildDir, readLock, removeLock, stopProcess, dotenvEnv } from '../utils.js'
 
 export const meta = {
   name: 'start',
@@ -9,13 +9,12 @@ export const meta = {
   args: {
     rootDir: { type: 'positional', description: 'Project root' },
     port: { type: 'string', alias: 'p', description: 'Port (default: $PORT or 3000)' },
-    host: { type: 'string', alias: 'H', description: 'Hostname to bind' },
+    host: { type: 'string', alias: 'H', optionalValue: true, description: 'Hostname to bind' },
     takeover: { type: 'boolean', description: 'Stop the next-tui server holding the port first' },
     dotenv: { type: 'string', description: 'Load an env file into the server' },
   },
 }
 
-const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 
 export async function run({ cwd, flags, rest }) {
   if (!existsSync(join(buildDir(cwd), 'BUILD_ID'))) {
@@ -33,10 +32,8 @@ export async function run({ cwd, flags, rest }) {
       return
     }
     log.step(`Stopping server ${c.gray(`(pid ${lock.pid})`)}`)
-    try { process.kill(lock.pid, 'SIGTERM') } catch {}
-    for (let i = 0; i < 50 && alive(lock.pid); i++) await new Promise((r) => setTimeout(r, 100))
-    if (alive(lock.pid)) { log.error(`Process ${lock.pid} did not exit.`); process.exitCode = 1; return }
-    removeLock(cwd)
+    if (!(await stopProcess(lock.pid))) { log.error(`Process ${lock.pid} did not exit.`); process.exitCode = 1; return }
+    removeLock(cwd, lock.pid)
   } else if (flags.takeover) log.info(`Nothing to take over on port ${port}.`)
 
   const args = ['start']

@@ -7,8 +7,10 @@ const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']
 
 export function scanRoutes(cwd) {
   const routes = []
-  const base = ['src', ''].map((d) => join(cwd, d)).find((d) => existsSync(join(d, 'app')) || existsSync(join(d, 'pages'))) || cwd
-  const appDir = join(base, 'app'), pagesDir = join(base, 'pages')
+  // same lookup order as Next (find-pages-dir): ./app before ./src/app, ./pages before ./src/pages
+  const find = (name) => [join(cwd, name), join(cwd, 'src', name)].find((d) => existsSync(d)) || join(cwd, name)
+  const appDir = find('app'), pagesDir = find('pages')
+  const base = existsSync(join(cwd, 'app')) || existsSync(join(cwd, 'pages')) ? cwd : existsSync(join(cwd, 'src')) ? join(cwd, 'src') : cwd
   if (existsSync(appDir)) walk(appDir, (file) => {
     const rel = relative(appDir, file).split(/[\\/]/)
     const name = rel.pop().replace(EXT, '')

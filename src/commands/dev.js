@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { join } from 'node:path'
 import { renderUnicodeCompact } from 'uqr'
-import { c, log, strip, readLock, openUrl, copyText, hasBin, confirm, pkgVersion, detectPM, dotenvEnv } from '../utils.js'
+import { c, log, strip, readLock, removeLock, stopProcess, openUrl, copyText, hasBin, confirm, pkgVersion, detectPM, dotenvEnv } from '../utils.js'
 import { DevSession } from '../dev/session.js'
 
 export const meta = {
@@ -28,7 +28,7 @@ export const meta = {
     tui: { type: 'boolean', default: true, description: 'Interactive terminal UI (--no-tui streams plain logs; env NEXT_TUI=plain|1)' },
     clear: { type: 'boolean', default: false, description: 'Clear the console on restart (plain mode)' },
     profile: { type: 'boolean', description: 'Write V8 CPU profiles of the dev server to ./next-dev-profiles on exit' },
-    inspect: { type: 'string', description: 'Enable the Node inspector for the server ([host:]port)' },
+    inspect: { type: 'string', optionalValue: true, description: 'Enable the Node inspector for the server ([host:]port)' },
     dotenv: { type: 'string', description: 'Load an extra .env file into the server environment' },
   },
 }
@@ -47,8 +47,7 @@ export async function run({ cwd, flags, rest }) {
       if (flags.open) openUrl(lock.url)
       return
     }
-    try { process.kill(lock.pid, 'SIGTERM') } catch {}
-    for (let i = 0; i < 50; i++) { try { process.kill(lock.pid, 0) } catch { break } await new Promise((r) => setTimeout(r, 100)) }
+    if (!(await stopProcess(lock.pid))) { log.error(`Could not stop the running dev server (pid ${lock.pid}).`); process.exitCode = 1; return }
     log.success(`Stopped previous dev server (pid ${lock.pid})`)
   }
 
@@ -66,7 +65,8 @@ export async function run({ cwd, flags, rest }) {
 
   const env = flags.dotenv ? dotenvEnv(cwd, flags.dotenv) : {}
   const profileDir = join(cwd, 'next-dev-profiles')
-  if (flags.profile) env.NODE_OPTIONS = `${process.env.NODE_OPTIONS || ''} --cpu-prof --cpu-prof-dir=${profileDir}`.trim()
+  // quoted: NODE_OPTIONS splits on spaces, and project paths can contain them
+  if (flags.profile) env.NODE_OPTIONS = `${process.env.NODE_OPTIONS || ''} --cpu-prof --cpu-prof-dir=${JSON.stringify(profileDir)}`.trim()
 
   // ---------- mode ----------
   const forced = process.env.NEXT_TUI
@@ -97,8 +97,20 @@ export async function run({ cwd, flags, rest }) {
   const versions = { react: pkgVersion(cwd, 'react'), pm: detectPM(cwd) }
   let tui = null
   let quitting = false
+  // last-resort exit: restore the terminal, kill everything we started, drop our lock
+  let hardExiting = false
+  const hardExit = (code, err) => {
+    if (hardExiting) return
+    hardExiting = true
+    try { tui?.restore() } catch {}
+    try { session.kill('SIGKILL') } catch {}
+    try { tunnelProc?.kill('SIGKILL') } catch {}
+    removeLock(cwd)
+    if (err) console.error(err)
+    process.exit(code)
+  }
   const quit = async () => {
-    if (quitting) return
+    if (quitting) return hardExit(130) // second Ctrl-C / q while stopping: don't wait for next
     quitting = true
     tui?.flash('stopping…')
     tunnelProc?.kill()
@@ -117,8 +129,10 @@ export async function run({ cwd, flags, rest }) {
   }
   process.on('SIGINT', quit)
   process.on('SIGTERM', quit)
-  process.on('SIGHUP', () => { session.kill('SIGKILL'); process.exit(129) })
-  process.on('exit', () => { session.kill('SIGKILL'); tunnelProc?.kill('SIGKILL') })
+  process.on('SIGHUP', () => hardExit(129))
+  process.on('uncaughtException', (err) => hardExit(1, err))
+  process.on('unhandledRejection', (err) => hardExit(1, err))
+  process.on('exit', () => { try { session.kill('SIGKILL') } catch {} try { tunnelProc?.kill('SIGKILL') } catch {} removeLock(cwd) })
 
   if (useTui) {
     const { runTui } = await import('../dev/tui.js')
@@ -127,7 +141,6 @@ export async function run({ cwd, flags, rest }) {
     if (flags.inspect) extraInfo.push(['Inspector', flags.inspect === true ? '127.0.0.1:9229' : flags.inspect])
     if (args.includes('--experimental-https')) extraInfo.push(['HTTPS', flags['https.cert'] ? 'custom certificate' : 'self-signed (Next/mkcert)'])
     tui = runTui(session, { onQuit: quit, versions, extraInfo })
-    process.on('uncaughtException', (err) => { tui.restore(); session.kill('SIGKILL'); console.error(err); process.exit(1) })
     session.start()
   } else {
     runPlain(session, { quit, clear: flags.clear })

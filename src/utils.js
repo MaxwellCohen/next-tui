@@ -1,7 +1,7 @@
 // Shared helpers for all next-tui commands. Keep dependency-free.
 import { spawn, execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs'
-import { join, dirname, resolve } from 'node:path'
+import { join, dirname, resolve, isAbsolute } from 'node:path'
 import { createRequire } from 'node:module'
 
 // ---------- colors ----------
@@ -38,8 +38,17 @@ export function readPkg(cwd) {
   try { return JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')) } catch { return null }
 }
 
-/** Resolve the project's `next` binary. Returns [cmd, prefixArgs]. */
+/**
+ * Resolve the project's `next` CLI. Returns [cmd, prefixArgs].
+ * Prefers running next's JS entry with this Node binary: no shell, no .cmd shims, works with
+ * spaces in paths on Windows, and finds hoisted installs in monorepos.
+ */
 export function nextBin(cwd) {
+  try {
+    const pkg = createRequire(join(cwd, 'package.json')).resolve('next/package.json')
+    const js = join(dirname(pkg), 'dist', 'bin', 'next')
+    if (existsSync(js)) return [process.execPath, [js]]
+  } catch {}
   const bin = join(cwd, 'node_modules', '.bin', process.platform === 'win32' ? 'next.cmd' : 'next')
   if (existsSync(bin)) return [bin, []]
   return ['npx', ['--yes', 'next']]
@@ -53,10 +62,13 @@ export function pkgVersion(cwd, name) {
   } catch { return null }
 }
 
+const PMS = ['npm', 'pnpm', 'yarn', 'bun']
 /** Detect package manager from lockfiles / packageManager field. */
 export function detectPM(cwd) {
   const pkg = readPkg(cwd)
-  if (pkg?.packageManager) return pkg.packageManager.split('@')[0]
+  // only trust known names: packageManager comes from a possibly untrusted repo and gets executed
+  const named = typeof pkg?.packageManager === 'string' ? pkg.packageManager.split('@')[0] : ''
+  if (PMS.includes(named)) return named
   for (let d = cwd; ; d = dirname(d)) {
     if (existsSync(join(d, 'pnpm-lock.yaml'))) return 'pnpm'
     if (existsSync(join(d, 'bun.lock')) || existsSync(join(d, 'bun.lockb'))) return 'bun'
@@ -76,7 +88,8 @@ export function installArgs(pm, pkgs, { dev = false } = {}) {
 /** Spawn and inherit stdio; resolves with exit code. */
 export function run(cmd, args, opts = {}) {
   return new Promise((resolve) => {
-    const p = spawn(cmd, args, { stdio: 'inherit', shell: process.platform === 'win32', ...opts })
+    // Windows needs a shell only for bare command names (npx, npm, pnpm → .cmd shims)
+    const p = spawn(cmd, args, { stdio: 'inherit', shell: process.platform === 'win32' && !isAbsolute(cmd), ...opts })
     p.on('exit', (code, sig) => resolve(code ?? (sig ? 1 : 0)))
     p.on('error', (e) => { log.error(e.message); resolve(127) })
   })
@@ -89,16 +102,44 @@ export const buildDir = (cwd) => join(cwd, '.next')
 // Written by `next-tui dev` to .next/next-tui.lock: { pid, url, port, cwd, startedAt, tui }
 export const lockPath = (cwd) => join(buildDir(cwd), 'next-tui.lock')
 export function readLock(cwd) {
+  let l
+  try { l = JSON.parse(readFileSync(lockPath(cwd), 'utf8')) } catch { return null }
+  // a lock is only valid if its pid is alive AND is still next-tui: after a crash or reboot the pid
+  // may have been reused by an unrelated process, which takeover would otherwise kill
+  if (!Number.isInteger(l?.pid) || l.pid <= 0 || l.pid === process.pid || !isAlive(l.pid) || !isNextTui(l.pid)) {
+    try { rmSync(lockPath(cwd)) } catch {}
+    return null
+  }
+  return l
+}
+export function isAlive(pid) {
+  try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' }
+}
+/** Best-effort check that a pid is a next-tui process. */
+export function isNextTui(pid) {
   try {
-    const l = JSON.parse(readFileSync(lockPath(cwd), 'utf8'))
-    process.kill(l.pid, 0) // throws if not alive
-    return l
-  } catch { return null }
+    if (process.platform === 'win32') {
+      const out = execFileSync('wmic', ['process', 'where', `ProcessId=${pid}`, 'get', 'CommandLine'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+      return /next-tui/.test(out)
+    }
+    return /next-tui/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
+  } catch { return process.platform === 'win32' } // no wmic: fall back to trusting the lock
+}
+/** SIGTERM, wait, then SIGKILL; resolves true once the process is gone. */
+export async function stopProcess(pid, { timeout = 5000 } = {}) {
+  const wait = async (ms) => { for (let t = 0; t < ms && isAlive(pid); t += 100) await new Promise((r) => setTimeout(r, 100)) }
+  try { process.kill(pid, 'SIGTERM') } catch {}
+  await wait(timeout)
+  if (isAlive(pid)) { try { process.kill(pid, 'SIGKILL') } catch {} await wait(2000) }
+  return !isAlive(pid)
 }
 export function writeLock(cwd, data) {
   try { mkdirSync(buildDir(cwd), { recursive: true }); writeFileSync(lockPath(cwd), JSON.stringify(data, null, 2)) } catch {}
 }
-export function removeLock(cwd) { try { rmSync(lockPath(cwd)) } catch {} }
+/** Remove the lock only if it's ours — a takeover may have replaced it with another process's lock. */
+export function removeLock(cwd, pid = process.pid) {
+  try { if (JSON.parse(readFileSync(lockPath(cwd), 'utf8')).pid === pid) rmSync(lockPath(cwd)) } catch {}
+}
 
 // ---------- system ----------
 export function openUrl(url) {

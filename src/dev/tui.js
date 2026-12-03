@@ -26,7 +26,15 @@ const speedColor = (ms) => (ms >= 1500 ? c.red : ms >= 500 ? c.yellow : ms >= 10
 // ---------- width-aware string helpers ----------
 const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07/y
 const isWide = (cp) => (cp >= 0x1100 && (cp <= 0x115f || (cp >= 0x2e80 && cp <= 0xa4cf) || (cp >= 0xac00 && cp <= 0xd7a3) || (cp >= 0xf900 && cp <= 0xfaff) || (cp >= 0xfe30 && cp <= 0xfe4f) || (cp >= 0xff00 && cp <= 0xff60) || (cp >= 0xffe0 && cp <= 0xffe6) || (cp >= 0x1f300 && cp <= 0x1faff) || (cp >= 0x20000 && cp <= 0x3fffd)))
-const vlen = (s) => { let n = 0; for (const ch of strip(s)) n += isWide(ch.codePointAt(0)) ? 2 : 1; return n }
+const EMOJI = /\p{Emoji_Presentation}/u
+// terminal cell width of one code point: 0 for combining/zero-width, 2 for wide CJK and emoji, else 1
+function cw(ch) {
+  const cp = ch.codePointAt(0)
+  if (cp < 0x300) return 1
+  if ((cp <= 0x36f) || (cp >= 0x200b && cp <= 0x200f) || (cp >= 0xfe00 && cp <= 0xfe0f) || cp === 0x20e3 || (cp >= 0xe0100 && cp <= 0xe01ef)) return 0
+  return isWide(cp) || (cp >= 0x2300 && EMOJI.test(ch)) ? 2 : 1
+}
+const vlen = (s) => { let n = 0; for (const ch of strip(s)) n += cw(ch); return n }
 function trunc(s, w) {
   if (w <= 0) return ''
   if (vlen(s) <= w) return s
@@ -36,9 +44,9 @@ function trunc(s, w) {
     const m = ANSI_RE.exec(s)
     if (m) { out += m[0]; i += m[0].length; continue }
     const ch = String.fromCodePoint(s.codePointAt(i))
-    const cw = isWide(ch.codePointAt(0)) ? 2 : 1
-    if (n + cw > w - 1) { out += '…'; break }
-    out += ch; n += cw; i += ch.length
+    const chw = cw(ch)
+    if (n + chw > w - 1) { out += '…'; break }
+    out += ch; n += chw; i += ch.length
   }
   return out + '\x1b[0m'
 }
@@ -50,9 +58,9 @@ function wrap(text, w) {
   for (const line of String(text).split('\n')) {
     let cur = '', n = 0
     for (const ch of line) {
-      const cw = isWide(ch.codePointAt(0)) ? 2 : 1
-      if (n + cw > w) { out.push(cur); cur = ''; n = 0 }
-      cur += ch; n += cw
+      const chw = cw(ch)
+      if (n + chw > w) { out.push(cur); cur = ''; n = 0 }
+      cur += ch; n += chw
     }
     out.push(cur)
   }
@@ -87,12 +95,15 @@ const TIPS = [
 
 export function runTui(session, opts = {}) {
   const S = session.s
-  const out = process.stdout
+  // injectable for tests/fuzzing
+  const out = opts.out || process.stdout
+  const input = opts.input || process.stdin
+  const sys = { openUrl: opts.openUrl || openUrl, copyText: opts.copyText || copyText, kill: opts.kill || ((pid, sig) => process.kill(pid, sig)) }
   const ui = {
     view: 'main', stack: [], timestamps: true, mainScroll: 0, flash: null, flashT: null,
     v: {}, rowMap: [], routes: null, tick: 0, tip: Math.floor(Math.random() * TIPS.length),
   }
-  const vs = (name = ui.view) => (ui.v[name] ||= { sel: -1, top: 0, query: '', searching: false, filter: 0, scroll: 0, showFramework: false })
+  const vs = (name = ui.view) => (ui.v[name] ||= { sel: -1, topItem: 0, query: '', searching: false, filter: 0, scroll: 0, showFramework: false })
   const reqById = () => { const m = new Map(); for (const r of session.requests) m.set(r.id, r); return m }
 
   // ---------- data selectors ----------
@@ -101,7 +112,11 @@ export function runTui(session, opts = {}) {
     return session.entries.filter((e) => {
       if (st.filter === 1 && !/warn|error/.test(e.kind)) return false
       if (st.filter === 2 && !/error/.test(e.kind)) return false
-      return !q || (e.text + '\n' + e.extra.join('\n')).toLowerCase().includes(q)
+      if (!q) return true
+      // cache the lowercased text; extra lines only ever get appended
+      const sig = e.text.length + ':' + e.extra.length
+      if (e._lcSig !== sig) { e._lc = (e.text + '\n' + e.extra.join('\n')).toLowerCase(); e._lcSig = sig }
+      return e._lc.includes(q)
     })
   }
   const reqItems = () => {
@@ -222,21 +237,25 @@ export function runTui(session, opts = {}) {
     const showCard = S.reqs === 0 && !session.requests.length && S.status !== 'exited'
     const qrNote = showCard && session.entries.findLast((e) => e.kind === 'notice' && /^scan to open/.test(e.text))
     const entries = showCard ? session.entries.filter((e) => !['ready', 'compiled', 'compile'].includes(e.kind) && e !== qrNote) : session.entries
-    const rows = [], heads = []
-    let prev = ''
-    for (const e of entries) {
-      const r = entryRows(e, w, prev, { expanded: e === lastErr, maxExtra: 8, reqs })
-      heads[rows.length] = e
-      rows.push(...r)
-      prev = hhmmss(e.time)
+    // build rows from the newest entry backwards, only as many as the viewport (plus scroll) needs
+    const need = h + ui.mainScroll + 1
+    const chunks = []
+    let count = 0
+    for (let i = entries.length - 1; i >= 0 && count < need; i--) {
+      const e = entries[i]
+      const r = entryRows(e, w, i > 0 ? hhmmss(entries[i - 1].time) : '', { expanded: e === lastErr, maxExtra: 8, reqs })
+      chunks.push([e, r]); count += r.length
     }
+    const rows = [], heads = []
+    for (let j = chunks.length - 1; j >= 0; j--) { heads[rows.length] = chunks[j][0]; rows.push(...chunks[j][1]) }
+    const more = chunks.length < entries.length
     if (showCard) {
       const card = startupCard(w, qrNote && { lines: qrNote.extra })
       const room = Math.max(0, h - rows.length - card.length)
       return { rows: [...Array(Math.floor(room / 2)).fill(''), ...card, ...Array(Math.ceil(room / 2)).fill(''), ...rows].slice(-h), title: '' }
     }
     if (!rows.length) rows.push(c.dim('  no logs yet'))
-    ui.mainScroll = Math.min(ui.mainScroll, Math.max(0, rows.length - h))
+    ui.mainScroll = Math.min(ui.mainScroll, Math.max(0, rows.length - h + (more ? 1 : 0)))
     const end = rows.length - ui.mainScroll, start = Math.max(0, end - h)
     const view = rows.slice(start, end)
     if (heads[start]) view[0] = entryRows(heads[start], w, '', { expanded: heads[start] === lastErr, maxExtra: 8, reqs })[0]
@@ -244,25 +263,36 @@ export function runTui(session, opts = {}) {
   }
 
   // list rows may be strings (part of the item) or { text, header: true } (not selectable)
+  // list rows may be strings (part of the item) or { text } (a group header, not selectable).
+  // Only the items around the viewport are rendered, so long lists stay cheap.
   function listBody(w, h, items, renderItem, name) {
     const st = vs(name)
+    if (st.trims !== session.trims) { st.trims = session.trims; st.sel = -1; st.topItem = 0 } // old items were dropped
+    if (!items.length) { ui.rowMap = []; return [] }
     if (st.sel < 0 || st.sel >= items.length) st.sel = items.length - 1
+    const cache = new Map()
+    const rowsOf = (i) => { if (!cache.has(i)) cache.set(i, renderItem(items[i], i, i === st.sel, items[i - 1])); return cache.get(i) }
+    let top = Math.max(0, Math.min(st.topItem ?? 0, st.sel))
+    // scroll down just enough that the selected item fits
+    let acc = rowsOf(st.sel).length, k = st.sel
+    while (k > top && acc + rowsOf(k - 1).length <= h) { k--; acc += rowsOf(k).length }
+    if (k > top) top = k
+    // at the end of the list, pull earlier items in to fill the viewport
+    let fill = 0
+    for (let i = top; i < items.length && fill < h; i++) fill += rowsOf(i).length
+    while (top > 0 && fill + rowsOf(top - 1).length <= h) { top--; fill += rowsOf(top).length }
+    st.topItem = top
     const rows = [], owner = []
-    items.forEach((it, i) => {
-      for (const x of renderItem(it, i, i === st.sel, items[i - 1])) {
+    for (let i = top; i < items.length && rows.length < h; i++) {
+      for (const x of rowsOf(i)) {
         if (typeof x === 'object') { rows.push(x.text); owner.push(-1); continue }
         rows.push(i === st.sel ? c.sel(padR(c.accent('▌') + x.slice(1), w)) : x); owner.push(i)
       }
-    })
-    const first = owner.indexOf(st.sel), last = owner.lastIndexOf(st.sel)
-    // keep a group header visible above the first item
-    const firstWithHeader = first > 0 && owner[first - 1] === -1 ? first - (owner[first - 2] === -1 ? 2 : 1) : first
-    if (firstWithHeader < st.top) st.top = firstWithHeader
-    if (last >= st.top + h) st.top = Math.min(first, last - h + 1)
-    st.top = Math.max(0, Math.min(st.top, Math.max(0, rows.length - h)))
-    ui.rowMap = owner.slice(st.top, st.top + h)
-    return rows.slice(st.top, st.top + h)
+    }
+    ui.rowMap = owner.slice(0, h)
+    return rows.slice(0, h)
   }
+
 
   function filterTitle(name, names) {
     const st = vs(name)
@@ -498,7 +528,7 @@ export function runTui(session, opts = {}) {
   }
   function toastLine(w) {
     const { msg, kind } = ui.flash
-    return ' ' + c.pill(kind === 'error' ? P.red : kind === 'info' ? P.accent : P.green, (kind === 'error' ? '✖ ' : kind === 'info' ? '◆ ' : '✓ ') + msg)
+    return trunc(' ' + c.pill(kind === 'error' ? P.red : kind === 'info' ? P.accent : P.green, (kind === 'error' ? '✖ ' : kind === 'info' ? '◆ ' : '✓ ') + msg), w)
   }
   function keysLine(w) {
     const sets = {
@@ -564,7 +594,7 @@ export function runTui(session, opts = {}) {
     const limit = 64 * 1024
     let t = text
     if (t.length > limit) { t = t.slice(-limit); t = t.slice(t.indexOf('\n') + 1); what += ' (newest rows only)' }
-    copyText(t) ? flash(`copied ${what}`) : flash('clipboard unavailable', 'error')
+    sys.copyText(t) ? flash(`copied ${what}`) : flash('clipboard unavailable', 'error')
   }
   const entryText = (e) => [`${hhmmss(e.time)} ${e.text}${e.count > 1 ? ` ×${e.count}` : ''}`, ...e.extra].join('\n')
   const reqText = (r) => `${hhmmss(r.time)} ${r.method} ${r.path} ${r.status} ${r.total}${r.raw ? ` (${r.raw})` : ''}`
@@ -577,11 +607,12 @@ export function runTui(session, opts = {}) {
   function onKey(k) {
     const view = ui.view
     const st = vs(view === 'log' ? 'logs' : view === 'request' ? 'requests' : view)
+    if (k === '\u0003') return opts.onQuit?.()
     if (['logs', 'requests', 'routes'].includes(view) && st.searching) {
       if (k === '\r' || k === '\x1b') st.searching = false
       else if (k === '\x7f' || k === '\b') st.query = st.query.slice(0, -1)
       else if (k.length === 1 && k >= ' ') st.query += k
-      st.sel = -1; st.top = 0
+      st.sel = -1; st.topItem = 0
       return schedule()
     }
     if (k === '\u0003' || k === 'q') return opts.onQuit?.()
@@ -593,9 +624,9 @@ export function runTui(session, opts = {}) {
       case 'o':
         if (view === 'routes' || view === 'request') {
           const it = items[st.sel]
-          if (it && S.local) { if (it.dynamic) return flash('dynamic route: open a concrete URL instead', 'error'); openUrl(S.local.replace(/\/$/, '') + it.path); return flash(`opening ${it.path}`, 'info') }
+          if (it && S.local) { if (it.dynamic) return flash('dynamic route: open a concrete URL instead', 'error'); sys.openUrl(S.local.replace(/\/$/, '') + it.path); return flash(`opening ${it.path}`, 'info') }
         }
-        openUrl(session.publicURL() || S.local || 'http://localhost:3000'); return flash(`opening ${session.publicURL() || S.local}`, 'info')
+        sys.openUrl(session.publicURL() || S.local || 'http://localhost:3000'); return flash(`opening ${session.publicURL() || S.local}`, 'info')
       case 'y': {
         if (view === 'logs' || view === 'log') { const e = items[st.sel]; return e ? copy(entryText(e), 'log entry') : flash('nothing selected', 'error') }
         if (view === 'requests' || view === 'request') { const r = items[st.sel]; return r ? copy(reqText(r), 'request') : flash('nothing selected', 'error') }
@@ -616,10 +647,10 @@ export function runTui(session, opts = {}) {
       case 'p': return go('routes')
       case '?': case 'h': return go('help')
       case 'T': ui.timestamps = !ui.timestamps; return schedule()
-      case 'c': session.clear(); ui.mainScroll = 0; ui.tip++; for (const v of Object.values(ui.v)) Object.assign(v, { sel: -1, top: 0, scroll: 0 }); out.write('\x1b[2J'); return flash('cleared')
+      case 'c': session.clear(); ui.mainScroll = 0; ui.tip++; for (const v of Object.values(ui.v)) Object.assign(v, { sel: -1, topItem: 0, scroll: 0 }); out.write('\x1b[2J'); return flash('cleared')
       case 't':
         if (!S.conflictPid) return
-        try { process.kill(S.conflictPid, 'SIGTERM') } catch {}
+        try { sys.kill(S.conflictPid, 'SIGTERM') } catch {}
         flash(`stopped pid ${S.conflictPid}, taking over…`, 'info')
         S.conflictPid = 0
         return setTimeout(() => session.restart('took over existing dev server'), 800)
@@ -629,7 +660,7 @@ export function runTui(session, opts = {}) {
       case 'f':
         if (view === 'logs') st.filter = (st.filter + 1) % LOG_FILTERS.length
         else if (view === 'requests') st.filter = (st.filter + 1) % REQ_FILTERS.length
-        st.sel = -1; st.top = 0
+        st.sel = -1; st.topItem = 0
         return schedule()
       case '\x1b': case '\x7f': return view === 'main' ? (ui.mainScroll = 0, schedule()) : back()
       case '\r':
@@ -663,11 +694,35 @@ export function runTui(session, opts = {}) {
   }
 
   // ---------- terminal setup ----------
-  out.write('\x1b[?1049h\x1b[?25l\x1b[H\x1b[2J')
-  process.stdin.setRawMode(true)
-  process.stdin.setEncoding('utf8')
-  process.stdin.resume()
-  process.stdin.on('data', (d) => { for (const k of d.match(/\x1b\[<\d+;\d+;\d+[Mm]|\x1b\[[0-9;]*[~A-Za-z]|\x1b[^[]|[\s\S]/gu) || []) onKey(k) })
+  out.write('\x1b[?1049h\x1b[?25l\x1b[?2004h\x1b[H\x1b[2J')
+  input.setRawMode(true)
+  input.setEncoding('utf8')
+  input.resume()
+  const tokenize = (str) => (str.match(/\x1b\[<\d+;\d+;\d+[Mm]|\x1b\[[0-9;]*[~A-Za-z]|\x1bO[A-D]|\x1b[^[]|[\s\S]/gu) || [])
+    .map((k) => (/^\x1bO[A-D]$/.test(k) ? '\x1b[' + k[2] : k)) // application-cursor-mode arrows
+  let held = '', heldTimer = null
+  const onPaste = (text) => {
+    // pasted text is never treated as shortcuts; it only goes into an active search box
+    const st = vs(ui.view)
+    if (['logs', 'requests', 'routes'].includes(ui.view) && st.searching) { st.query += text.replace(/[\r\n\x00-\x1f]+/g, ' ').slice(0, 200); st.sel = -1; st.topItem = 0; schedule() }
+  }
+  input.on('data', (d) => {
+    let str = held + d
+    held = ''
+    clearTimeout(heldTimer)
+    str = str.replace(/\x1b\[200~([\s\S]*?)\x1b\[201~/g, (_, text) => { onPaste(text); return '' })
+    const open = str.indexOf('\x1b[200~')
+    if (open >= 0) { held = str.slice(open).slice(0, 1e6); str = str.slice(0, open) } // paste still arriving
+    else {
+      // an escape sequence split across reads: hold it briefly instead of treating ESC as "back"
+      const partial = str.match(/\x1b(\[[0-9;<]*|O)?$/)
+      if (partial) {
+        held = partial[0]; str = str.slice(0, partial.index)
+        heldTimer = setTimeout(() => { const h = held; held = ''; for (const k of tokenize(h)) onKey(k) }, 40)
+      }
+    }
+    for (const k of tokenize(str)) onKey(k)
+  })
   out.on('resize', () => { out.write('\x1b[2J'); schedule() })
   const spinner = setInterval(() => { if (/starting|compiling|restarting/.test(S.status) || (S.reqs === 0 && ui.view === 'main')) schedule() }, 100)
   spinner.unref()
@@ -679,11 +734,15 @@ export function runTui(session, opts = {}) {
     restore() {
       clearInterval(spinner); clearInterval(tipTimer)
       setMouse(false)
-      try { process.stdin.setRawMode(false) } catch {}
-      out.write('\x1b[?25h\x1b[?1049l')
+      try { input.setRawMode(false) } catch {}
+      clearTimeout(heldTimer)
+      out.write('\x1b[?2004l\x1b[?25h\x1b[?1049l')
     },
     flash,
+    _render: render,
+    _onKey: onKey,
   }
 }
 
 export { ICON, hhmmss }
+export const __test = { trunc, vlen, wrap, padR, padL }

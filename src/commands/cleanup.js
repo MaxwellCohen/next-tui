@@ -9,6 +9,7 @@ export const meta = {
     rootDir: { type: 'positional', description: 'Project root' },
     all: { type: 'boolean', description: 'Also remove out/' },
     'dry-run': { type: 'boolean', description: 'Only list what would be removed' },
+    force: { type: 'boolean', alias: 'f', description: 'Clean even while a dev server is running' },
   },
 }
 
@@ -33,7 +34,11 @@ export async function run({ cwd, flags }) {
   if (!readPkg(cwd)) { log.error(`No package.json in ${cwd}`); process.exitCode = 1; return }
   const dry = flags['dry-run']
   const lock = readLock(cwd)
-  if (lock && !dry) log.warn(`A dev server is running (pid ${lock.pid}); restart it after cleanup.`)
+  if (lock && !dry && !flags.force) {
+    log.error(`A dev server is running for this project (${lock.url}, pid ${lock.pid}). Stop it first, or pass ${c.cyan('--force')}.`)
+    process.exitCode = 1
+    return
+  }
   const targets = ['.next', ...(flags.all ? ['out'] : []), 'node_modules/.cache', 'tsconfig.tsbuildinfo']
   let total = 0, count = 0
   for (const t of targets) {
