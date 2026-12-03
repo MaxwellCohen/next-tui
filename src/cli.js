@@ -25,6 +25,9 @@ export const commands = {
   init: () => import('./commands/init.js'),
   complete: () => import('./commands/complete.js'),
 }
+const NEXT_PASSTHROUGH = ['telemetry', 'experimental-analyze', 'experimental-test', 'experimental-compile', 'experimental-generate']
+// commands that work outside a project
+const NO_PROJECT = ['init', 'docs', 'complete']
 export const aliases = { clean: 'cleanup', 'add-template': 'add', typegen: 'prepare', export: 'generate', serve: 'start' }
 
 const globalArgs = {
@@ -115,12 +118,14 @@ export async function main(argv = process.argv.slice(2)) {
       const { confirm } = await import('./utils.js')
       if (await confirm(`Unknown command ${c.bold(name)}. Did you mean ${c.cyan(s)}?`)) { name = aliases[s] || s }
       else process.exit(1)
-    } else {
-      // unknown commands fall through to `next <command>` (e.g. `next telemetry`)
-      if (s) log.warn(`Unknown command ${c.bold(name)}${s ? ` — did you mean ${c.cyan(s)}?` : ''} Passing through to next.`)
+    } else if (NEXT_PASSTHROUGH.includes(name)) {
+      // next's own subcommands we don't wrap (e.g. `next telemetry`) run as-is
       const { nextBin, run } = await import('./utils.js')
       const [bin, pre] = nextBin(process.cwd())
       process.exit(await run(bin, [...pre, name, ...rest]))
+    } else {
+      log.error(`Unknown command ${c.bold(name)}.${s ? ` Did you mean ${c.cyan(s)}?` : ''} Run ${c.cyan('next-tui --help')} for the list.`)
+      process.exit(1)
     }
   }
   const mod = await commands[name]()
@@ -132,6 +137,14 @@ export async function main(argv = process.argv.slice(2)) {
     if (s) log.warn(`Unknown flag ${c.bold('--' + u)}, did you mean ${c.cyan('--' + s)}? (passing it to next)`)
   }
   const cwd = resolve(parsed.flags.cwd || parsed.positionals.find((p, i) => i === 0 && mod.meta.args?.rootDir) || '.')
+  if (!NO_PROJECT.includes(name)) {
+    const { existsSync } = await import('node:fs')
+    if (!existsSync(resolve(cwd, 'package.json'))) {
+      log.error(`No package.json in ${c.bold(cwd)}. Run this inside a Next.js project, or pass ${c.cyan('--cwd <dir>')}.`)
+      process.exitCode = 1
+      return
+    }
+  }
   if (name !== 'complete') checkForUpdate().catch(() => {})
   await mod.run({ cwd, flags: parsed.flags, positionals: parsed.positionals, rest: parsed.rest })
 }
