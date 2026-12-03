@@ -23,7 +23,15 @@ It runs your project's own `next` binary, so it works with your existing config,
 
 next-tui isn't published to npm. Install it straight from GitHub as a dev dependency.
 
-1. In your project's root folder, install it with your package manager:
+1. If you use npm 12 or later, allow GitHub dependencies for your project. npm 12 refuses to install them by default. From your project's root folder, run:
+
+   ```sh
+   echo "allow-git=root" >> .npmrc
+   ```
+
+   Commit the `.npmrc` file so teammates and CI can install too. pnpm, Yarn, Bun, and older npm versions don't need this step.
+
+2. Install next-tui with your package manager:
 
    ```sh
    npm install --save-dev github:MaxwellCohen/next-tui
@@ -32,7 +40,7 @@ next-tui isn't published to npm. Install it straight from GitHub as a dev depend
    # bun add -d github:MaxwellCohen/next-tui
    ```
 
-2. Change the `dev` script in your `package.json` to use it:
+3. Change the `dev` script in your `package.json` to use it:
 
    ```json
    {
@@ -44,7 +52,7 @@ next-tui isn't published to npm. Install it straight from GitHub as a dev depend
 
    Any flags you already pass to `next dev`, such as `--turbopack` or `-p 4000`, still work: `"dev": "next-tui dev -p 4000"`.
 
-3. Start the dev server:
+4. Start the dev server:
 
    ```sh
    npm run dev
@@ -55,10 +63,12 @@ You can also run the other commands with `npx`, for example `npx next-tui info`.
 To try it without adding a dependency, run it once from your project root:
 
 ```sh
-npx github:MaxwellCohen/next-tui dev
+npx --allow-git=root github:MaxwellCohen/next-tui dev
 ```
 
-To update to the latest commit later, run the install command from step 1 again. To pin a version, add a commit or tag to the spec, for example `github:MaxwellCohen/next-tui#v0.2.0`.
+The `--allow-git=root` flag is only needed on npm 12 or later.
+
+To update to the latest commit later, run the install command from step 2 again. To pin a version, add a commit or tag to the spec, for example `github:MaxwellCohen/next-tui#v0.2.0`.
 
 ## Keyboard shortcuts
 
