@@ -4,6 +4,8 @@
 
 It runs your project's own `next` binary, so it works with your existing config, scripts, and Next.js version. Nothing in your app changes.
 
+![The next-tui dev screen: folded request logs and a TypeError with its code frame, above a status panel showing the Next.js version, URLs, request and error counts, and the config keys that triggered the last restart](docs/screenshots/main.png)
+
 ## What you get in `next dev`
 
 - A status panel pinned to the bottom of the terminal shows the Next.js version, bundler, server status, URLs, startup time, request and error counts, and why the server last restarted.
@@ -12,6 +14,30 @@ It runs your project's own `next` binary, so it works with your existing config,
 - Single-key views let you browse log history, the last error, every served request with a timing breakdown, and your app's pages and route handlers.
 - The info view shows versions, URLs, and a QR code for opening the app on your phone.
 - A lock file stops you from starting a second dev server for the same project by accident. `--takeover` replaces the running one.
+
+## Screenshots
+
+These screenshots come from a demo store app running on Next.js 16.5.
+
+Press `n` to list every request the dev server handled, with status and duration:
+
+![Request list with method, status, path, and a duration bar for each request](docs/screenshots/requests.png)
+
+Press `enter` on a request to see where its time went and the logs it printed:
+
+![Request detail for POST /api/checkout, with a timeline split into Next.js, proxy, and application-code time, followed by the log line the handler printed](docs/screenshots/trace.png)
+
+Press `p` to list your pages, route handlers and their HTTP methods, and proxy or middleware files:
+
+![Routes view listing pages, a layout, API route handlers with GET and POST, dynamic segments, and the proxy file](docs/screenshots/routes.png)
+
+Press `e` to see the last error in full, with the request that caused it:
+
+![Last error view showing a TypeError, the GET /cart request that returned 500, and the source code frame](docs/screenshots/error.png)
+
+Press `i` for versions, URLs, startup timings, and a QR code to open the app on your phone:
+
+<img src="docs/screenshots/info.png" alt="Info view listing Next.js, React, and Node.js versions, local, network, and public URLs, session details, and a QR code for the public URL" width="720">
 
 ## Requirements
 

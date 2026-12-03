@@ -9,7 +9,7 @@ const sgr = (n) => (s) => `\x1b[${n}m${s}\x1b[0m`
 const c = {
   dim: sgr(theme === 'light' ? 90 : 2), bold: sgr(1), inv: sgr(7), under: sgr(4),
   red: sgr(31), green: sgr(32), yellow: sgr(theme === 'light' ? 33 : 33), blue: sgr(34), magenta: sgr(35),
-  cyan: sgr(theme === 'light' ? 34 : 36), gray: sgr(90), sel: (s) => `\x1b[48;5;${theme === 'light' ? 254 : 236}m${s}\x1b[49m`,
+  cyan: sgr(theme === 'light' ? 34 : 36), gray: sgr(90), sel: (s) => { const bg = `\x1b[48;5;${theme === 'light' ? 254 : 236}m`; return bg + s.replaceAll('\x1b[0m', '\x1b[0m' + bg) + '\x1b[49m' },
 }
 
 // ---------- width-aware string helpers ----------
@@ -124,16 +124,21 @@ export function runTui(session, opts = {}) {
   // ---------- views ----------
   function mainBody(w, h) {
     const lastErr = session.entries.findLast((e) => e.kind === 'error' && e.extra.length)
-    const rows = []
+    const rows = [], heads = []
     let prev = ''
     for (const e of session.entries) {
-      rows.push(...entryRow(e, w, prev, { expanded: e === lastErr, maxExtra: 8 }))
+      const r = entryRow(e, w, prev, { expanded: e === lastErr, maxExtra: 8 })
+      heads[rows.length] = e
+      rows.push(...r)
       prev = hhmmss(e.time)
     }
     if (!rows.length) rows.push(c.gray(S.status === 'starting' ? '  waiting for next dev…' : '  no logs'))
     ui.mainScroll = Math.min(ui.mainScroll, Math.max(0, rows.length - h))
-    const end = rows.length - ui.mainScroll
-    return { rows: rows.slice(Math.max(0, end - h), end), title: ui.mainScroll ? `↑ ${ui.mainScroll} lines` : '' }
+    const end = rows.length - ui.mainScroll, start = Math.max(0, end - h)
+    const view = rows.slice(start, end)
+    // the first visible entry always shows its timestamp, even if the row above scrolled away
+    if (heads[start]) view[0] = entryRow(heads[start], w, '', { expanded: heads[start] === lastErr, maxExtra: 8 })[0]
+    return { rows: view, title: ui.mainScroll ? `↑ ${ui.mainScroll} lines` : '' }
   }
 
   function listBody(w, h, items, renderItem, name) {
@@ -178,8 +183,8 @@ export function runTui(session, opts = {}) {
     const lines = []
     for (const l of e.extra) {
       if (!st.showFramework && /^\s*at /.test(l) && FRAMEWORK.test(l)) { folded++; continue }
-      const styled = /^\s*>\s*\d+\s*\|/.test(l) ? c.red(l) : /^\s*\|\s*\^/.test(l) ? c.red(l) : /^\s*\d+\s*\|/.test(l) ? c.dim(l) : /^\s*at /.test(l) ? c.gray(l) : l
-      lines.push(...wrap(styled, w - 2).map((x) => '  ' + x))
+      const style = /^\s*>\s*\d+\s*\|/.test(l) || /^\s*\|\s*\^/.test(l) ? c.red : /^\s*\d+\s*\|/.test(l) ? c.dim : /^\s*at /.test(l) ? c.gray : (x) => x
+      lines.push(...wrap(l, w - 2).map((x) => '  ' + style(x)))
     }
     const req = e.reqId && session.requests.find((r) => r.id === e.reqId)
     const head = [c.red(c.bold('⨯ ' + e.text)), c.gray(`${e.time.toLocaleString()}${e.count > 1 ? ` · ×${e.count}` : ''}${req ? ` · ${req.method} ${req.path} → ${req.status}` : ''}`), '']

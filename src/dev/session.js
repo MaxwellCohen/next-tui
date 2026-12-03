@@ -142,7 +142,9 @@ export class DevSession extends EventEmitter {
     const e = { id: this.nextId++, kind, text, key, extra: [], count: 1, time: new Date(), ...extra }
     this.entries.push(e)
     if (this.entries.length > 5000) this.entries.splice(0, 1000)
-    if (kind !== 'req' && kind !== 'req-warn' && kind !== 'req-error') this.pending.push(e.id)
+    // a restart starts a fresh request window; server lifecycle lines never belong to a request
+    if (kind === 'restart' || kind === 'ready') this.pending = []
+    else if (!kind.startsWith('req') && !/^next\.config\S* loaded/.test(text)) this.pending.push(e.id)
     if (this.pending.length > 200) this.pending.shift()
     this.changed()
     return e
@@ -262,7 +264,7 @@ export class DevSession extends EventEmitter {
     this.changed()
   }
 
-  lastError() { return this.entries.findLast((e) => e.kind === 'error' || e.kind === 'req-error') }
+  lastError() { return this.entries.findLast((e) => e.kind === 'error') || this.entries.findLast((e) => e.kind === 'req-error') }
 
   changed() { this.emit('change'); return null }
 }
