@@ -1,0 +1,32 @@
+{
+  "name": "next-tui",
+  "version": "0.2.0",
+  "description": "A Nuxt-style CLI for Next.js: interactive dev TUI, request inspector, routes browser, build/info/upgrade/cleanup/add and more",
+  "type": "module",
+  "bin": {
+    "next-tui": "./bin/next-tui.js"
+  },
+  "files": [
+    "bin",
+    "src"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "uqr": "^0.1.3"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MaxwellCohen/next-tui.git"
+  },
+  "homepage": "https://github.com/MaxwellCohen/next-tui#readme",
+  "keywords": [
+    "nextjs",
+    "next",
+    "cli",
+    "tui",
+    "dev-server"
+  ]
+}
