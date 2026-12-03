@@ -104,7 +104,7 @@ npx --allow-git=root github:MaxwellCohen/next-tui dev
 
 Pass any `dev` flags after `dev`, for example `pnpm dlx github:MaxwellCohen/next-tui dev -p 4000`. Other commands work the same way, for example `pnpm dlx github:MaxwellCohen/next-tui info`.
 
-To update to the latest commit later, run the install command from step 2 again. To pin a version, add a commit or tag to the spec, for example `github:MaxwellCohen/next-tui#v0.3.1`.
+To update to the latest commit later, run the install command from step 2 again. To pin a version, add a commit or tag to the spec, for example `github:MaxwellCohen/next-tui#v0.4.0`.
 
 ## Keyboard shortcuts
 
