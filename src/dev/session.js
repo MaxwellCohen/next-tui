@@ -210,7 +210,13 @@ export class DevSession extends EventEmitter {
       .replace(/\s+$/, '')
     if (line.length > MAX_LINE) line = line.slice(0, MAX_LINE) + ` … (${line.length - MAX_LINE} more characters)`
     if (!s.firstOutputAt) s.firstOutputAt = Date.now()
-    if (!line.trim()) { this.cont = null; this.inExperiments = false; return }
+    if (!line.trim()) {
+      this.inExperiments = false
+      // Next puts one blank line before an error's code frame and import trace: keep the error open across a
+      // single blank line inside its burst; a second blank line (or the window running out) closes it
+      if (this.cont && /error|warn/.test(this.cont.kind) && !this.contBlank && Date.now() - this.contAt <= CONT_WINDOW) { this.contBlank = true; return }
+      this.cont = null; return
+    }
     const now = Date.now()
     const last = this.entries[this.entries.length - 1]
     if (/^\s*https:\/\/nextjs\.org\/docs\//.test(line) && last && /error|warn/.test(last.kind)) { last.extra.push(line.trim()); return this.changed() }
@@ -218,8 +224,8 @@ export class DevSession extends EventEmitter {
     if (this.cont && this.cont.extra.length >= MAX_EXTRA) this.cont = null
     // the banner's "- Experiments" block lists flags as `✓ name` (on), `⨯ name` (off) or `· name`: not compiles or errors
     if (this.inExperiments) {
-      const ex = line.match(/^\s{3,}([✓⨯·])\s+(.+)$/)
-      if (ex) { if (s.experiments.length < 50) s.experiments.push(ex[1] === '⨯' ? `${ex[2]} (off)` : ex[2]); return this.changed() }
+      const ex = line.match(/^\s{2,}([✓⨯·?])\s+(.+)$/)
+      if (ex) { if (s.experiments.length < 50) s.experiments.push(ex[1] === '⨯' ? `${ex[2]} (off)` : ex[1] === '?' ? `${ex[2]} (unknown)` : ex[2]); return this.changed() }
       this.inExperiments = false
     this.conflict = null
     }
@@ -240,6 +246,7 @@ export class DevSession extends EventEmitter {
     // an app's console.error only keeps lines that look like error detail
     if (this.cont && (indented || (/error|warn/.test(this.cont.kind) && !MARKED.test(line) && (errorish || this.cont.counted)))) {
       this.contAt = now
+      this.contBlank = false
       // Next prints the error object after the code frame: `  2 | {` / `  digest: '…'` / `}` — keep the digest, drop the noise
       const dg = line.match(/^\s*digest: '([^']*)'/)
       if (dg) { this.cont.digest = dg[1]; return this.changed() }
@@ -249,6 +256,7 @@ export class DevSession extends EventEmitter {
     const e = this.#classify(line.trim())
     this.cont = e && ['error', 'warn', 'info'].includes(e.kind) ? e : null
     this.contAt = now
+    this.contBlank = false
   }
 
   #classify(t) {

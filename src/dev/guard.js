@@ -12,7 +12,23 @@ if (env.NEXT_TUI_CHILD_NODE_OPTIONS !== undefined) { env.NODE_OPTIONS = env.NEXT
 
 const child = spawn(cmd, args, { stdio: ['ignore', 1, 1], env })
 child.on('error', (e) => { process.stdout.write(`⨯ failed to start next: ${e.message}\n`); process.exit(127) })
-child.on('exit', (code, sig) => process.exit(code ?? (sig ? 128 + ({ SIGHUP: 1, SIGINT: 2, SIGKILL: 9, SIGTERM: 15 }[sig] || 0) : 1)))
+child.on('exit', (code, sig) => {
+  // next dev can exit while its workers (or anything they started) are still running, e.g. a worker that
+  // ignores SIGTERM — take the rest of our process group down with us so nothing keeps the port
+  killGroupMembers()
+  process.exit(code ?? (sig ? 128 + ({ SIGHUP: 1, SIGINT: 2, SIGKILL: 9, SIGTERM: 15 }[sig] || 0) : 1))
+})
+
+function killGroupMembers() {
+  if (process.platform === 'win32') return // taskkill /T already covers the tree
+  try {
+    const out = execFileSync('ps', ['-A', '-o', 'pid=,pgid='], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+    for (const row of out.trim().split('\n')) {
+      const [pid, pgid] = row.trim().split(/\s+/).map(Number)
+      if (pgid === process.pid && pid !== process.pid) { try { process.kill(pid, 'SIGKILL') } catch {} }
+    }
+  } catch {}
+}
 
 // signals arrive for the whole group; next handles them, we just wait for it
 for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => {})

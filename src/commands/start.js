@@ -26,6 +26,7 @@ export async function run({ cwd, flags, rest }) {
   const port = Number(flags.port || env.PORT || 3000)
   const lock = readLock(cwd)
   if (lock && Number(lock.port) === port) {
+    if (!lock.verified) { log.error(`Port ${port} is held by pid ${lock.pid}, which doesn't look like next-tui; stop it yourself.`); process.exitCode = 1; return }
     if (!flags.takeover) {
       log.error(`Port ${port} is used by a running server (pid ${lock.pid}). Pass ${c.cyan('--takeover')} to replace it.`)
       process.exitCode = 1

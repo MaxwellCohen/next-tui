@@ -40,6 +40,9 @@ const globalArgs = {
 const NEXT_VALUE_FLAGS = new Set(['--experimental-https-key', '--experimental-https-cert', '--experimental-https-ca', '--experimental-upload-trace',
   '--keepAliveTimeout', '--hostname', '--port', '--experimental-build-mode', '--debug-build-paths', '--experimental-debug-memory-usage'])
 
+// `next` flags whose value is optional: only these exact words are taken as the value
+const NEXT_OPTIONAL_VALUES = { '--internal-trace': ['all', 'overview'] }
+
 export function parseArgs(argv, spec) {
   const all = { ...globalArgs, ...spec }
   const byAlias = {}
@@ -63,6 +66,7 @@ export function parseArgs(argv, spec) {
     if (!def) {
       unknown.push(name); rest.push(tok)
       if (val === undefined && NEXT_VALUE_FLAGS.has(tok) && argv[i + 1] !== undefined && !argv[i + 1].startsWith('-')) rest.push(argv[++i])
+      else if (val === undefined && NEXT_OPTIONAL_VALUES[tok]?.includes(argv[i + 1])) rest.push(argv[++i])
       continue
     }
     const next = argv[i + 1]

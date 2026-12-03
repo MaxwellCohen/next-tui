@@ -106,11 +106,11 @@ export function readLock(cwd) {
   try { l = JSON.parse(readFileSync(lockPath(cwd), 'utf8')) } catch { return null }
   // a lock is only valid if its pid is alive AND is still next-tui: after a crash or reboot the pid
   // may have been reused by an unrelated process, which takeover would otherwise kill
-  if (!Number.isInteger(l?.pid) || l.pid <= 0 || l.pid === process.pid || !isAlive(l.pid) || !isNextTui(l.pid)) {
-    try { rmSync(lockPath(cwd)) } catch {}
-    return null
-  }
-  return l
+  if (!Number.isInteger(l?.pid) || l.pid <= 0 || l.pid === process.pid) return null
+  if (!isAlive(l.pid)) { try { rmSync(lockPath(cwd)) } catch {} return null } // stale: its process is gone
+  // alive but not recognisably next-tui (pid reuse, or an unusual launcher): keep the lock, but callers
+  // must not signal that pid
+  return { ...l, verified: isNextTui(l.pid) }
 }
 export function isAlive(pid) {
   try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' }

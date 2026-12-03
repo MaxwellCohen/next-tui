@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { join } from 'node:path'
 import { renderUnicodeCompact } from 'uqr'
-import { c, log, strip, readLock, removeLock, stopProcess, openUrl, copyText, hasBin, confirm, pkgVersion, detectPM, dotenvEnv } from '../utils.js'
+import { c, log, strip, readLock, removeLock, stopProcess, lockPath, openUrl, copyText, hasBin, confirm, pkgVersion, detectPM, dotenvEnv } from '../utils.js'
 import { DevSession } from '../dev/session.js'
 
 export const meta = {
@@ -36,7 +36,8 @@ export const meta = {
 export async function run({ cwd, flags, rest }) {
   // ---------- existing server / takeover ----------
   const lock = readLock(cwd)
-  if (lock && lock.pid !== process.pid) {
+  if (lock && !lock.verified) log.warn(`${lockPath(cwd)} names pid ${lock.pid}, which doesn't look like next-tui. Ignoring it.`)
+  if (lock && lock.verified && lock.pid !== process.pid) {
     let takeover = flags.takeover
     if (takeover === undefined && process.stdin.isTTY) {
       log.warn(`A dev server for this project is already running at ${c.cyan(lock.url)} ${c.gray(`(pid ${lock.pid})`)}`)

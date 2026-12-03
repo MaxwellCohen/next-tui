@@ -224,6 +224,31 @@ await target('regressions', 1, async () => {
   s.s.status = 'restarting'
   assert.equal(s.s.conflictPid, 4242)
   assert.equal(s.s.local, 'http://localhost:3473')
+  // experiments block uses two-space indents; disabled ones are not errors
+  s = fakeSession()
+  for (const l of ['   - Experiments (use with caution):', '  ⨯ ppr', '  ✓ authInterrupts', '  · typedRoutes', '  ? bogusKey', '', ' ✓ Ready in 1ms']) s.ingest(l)
+  assert.deepEqual(s.s.experiments, ['ppr (off)', 'authInterrupts', 'typedRoutes', 'bogusKey (unknown)'])
+  assert.equal(s.s.errs, 0); assert.notEqual(s.s.status, 'error')
+  // turbopack puts a blank line before the code frame and import trace: they stay with the error
+  s = fakeSession()
+  for (const l of [' ⨯ ./app/page.tsx:1:1', "Module not found: Can't resolve './missing'", '', '> 1 | import x from "./missing"', '    | ^', '', 'https://nextjs.org/docs/messages/module-not-found']) s.ingest(l)
+  assert.equal(s.entries.length, 1, 'error split by blank line: ' + JSON.stringify(s.entries.map((e) => e.text)))
+  // --internal-trace takes an optional level without eating the project dir
+  const pa = parseArgs(['--internal-trace', 'overview', './app'], {})
+  assert.deepEqual(pa.positionals, ['./app']); assert.deepEqual(pa.rest, ['--internal-trace', 'overview'])
+  // a lock held by a live process that isn't next-tui is kept but marked unverified
+  {
+    const { spawn } = await import('node:child_process')
+    const { readLock, writeLock, lockPath } = await import('../src/utils.js')
+    const { existsSync } = await import('node:fs')
+    const p = spawn('sleep', ['30'], { stdio: 'ignore' })
+    writeLock(tmp, { pid: p.pid, url: 'http://localhost:1', port: 1 })
+    const l = readLock(tmp)
+    p.kill('SIGKILL')
+    assert.equal(l?.verified, false); assert.ok(existsSync(lockPath(tmp)))
+    await new Promise((r) => setTimeout(r, 100))
+    assert.equal(readLock(tmp), null, 'dead pid lock removed'); assert.ok(!existsSync(lockPath(tmp)))
+  }
   // request ids are unique past the cap
   s = fakeSession()
   for (let i = 0; i < 2300; i++) s.ingest(` GET /r/${i} 200 in 1ms`)
