@@ -1,0 +1,538 @@
+[
+ {
+  "id": "collapse-threshold-5",
+  "source": "src/dev/config-diff.js",
+  "find": "changed.length <= 6",
+  "replace": "changed.length <= 5",
+  "intent": "collapse starts one key early",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "collapse-threshold-7",
+  "source": "src/dev/config-diff.js",
+  "find": "changed.length <= 6",
+  "replace": "changed.length <= 7",
+  "intent": "collapse starts one key late",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "collapse-depth-1",
+  "source": "src/dev/config-diff.js",
+  "find": "x.path.slice(0, 2)",
+  "replace": "x.path.slice(0, 1)",
+  "intent": "group by first segment only",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "collapse-depth-3",
+  "source": "src/dev/config-diff.js",
+  "find": "x.path.slice(0, 2)",
+  "replace": "x.path.slice(0, 3)",
+  "intent": "group by three segments",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "collapse-plain-join",
+  "source": "src/dev/config-diff.js",
+  "find": "keyName(x.path.slice(0, 2))",
+  "replace": "x.path.slice(0, 2).join(\".\")",
+  "intent": "group names are not quoted",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "no-sort",
+  "source": "src/dev/config-diff.js",
+  "find": ".sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0))",
+  "replace": ".slice()",
+  "intent": "keys in insertion order",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "sort-reversed",
+  "source": "src/dev/config-diff.js",
+  "find": "x.name < y.name ? -1 : x.name > y.name ? 1 : 0",
+  "replace": "x.name < y.name ? 1 : x.name > y.name ? -1 : 0",
+  "intent": "keys in descending order",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "sort-locale",
+  "source": "src/dev/config-diff.js",
+  "find": "(x.name < y.name ? -1 : x.name > y.name ? 1 : 0)",
+  "replace": "x.name.localeCompare(y.name)",
+  "intent": "keys in locale order",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "sort-by-path",
+  "source": "src/dev/config-diff.js",
+  "find": ".sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0))",
+  "replace": ".sort((x, y) => (JSON.stringify(x.path) < JSON.stringify(y.path) ? -1 : 1))",
+  "intent": "keys sorted by path, not by name",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "no-union-dedupe",
+  "source": "src/dev/config-diff.js",
+  "find": "[...new Set([...a.keys(), ...b.keys()])]",
+  "replace": "[...a.keys(), ...b.keys()]",
+  "intent": "a key present on both sides is listed twice",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "values-ignored",
+  "source": "src/dev/config-diff.js",
+  "find": "a.has(id) !== b.has(id) || a.get(id).v !== b.get(id).v",
+  "replace": "a.has(id) !== b.has(id)",
+  "intent": "only added and removed keys count",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "presence-ignored",
+  "source": "src/dev/config-diff.js",
+  "find": "a.has(id) !== b.has(id) || a.get(id).v",
+  "replace": "false || a.get(id)?.v",
+  "intent": "only value changes count (undefined-safe)",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "keyname-dot-bare",
+  "source": "src/dev/config-diff.js",
+  "find": "/^[\\w$-]+$/",
+  "replace": "/^[\\w$.-]+$/",
+  "intent": "dotted segments are shown bare",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "keyname-empty-bare",
+  "source": "src/dev/config-diff.js",
+  "find": "/^[\\w$-]+$/",
+  "replace": "/^[\\w$-]*$/",
+  "intent": "the empty key is shown bare",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "keyname-dollar-quoted",
+  "source": "src/dev/config-diff.js",
+  "find": "/^[\\w$-]+$/",
+  "replace": "/^[\\w-]+$/",
+  "intent": "dollar segments are quoted",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "keyname-hyphen-quoted",
+  "source": "src/dev/config-diff.js",
+  "find": "/^[\\w$-]+$/",
+  "replace": "/^[\\w$]+$/",
+  "intent": "hyphen segments are quoted",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "keyname-string-not-json",
+  "source": "src/dev/config-diff.js",
+  "find": "JSON.stringify(k)",
+  "replace": "String(k)",
+  "intent": "quoted segments are not escaped",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "keyname-sep",
+  "source": "src/dev/config-diff.js",
+  "find": ".join('.')",
+  "replace": ".join('/')",
+  "intent": "segments joined with a slash",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "short-limit-59",
+  "source": "src/dev/config-diff.js",
+  "find": "s.length > 60",
+  "replace": "s.length >= 60",
+  "intent": "cut at 60 instead of past 60",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "short-limit-62",
+  "source": "src/dev/config-diff.js",
+  "find": "s.length > 60",
+  "replace": "s.length > 61",
+  "intent": "cut one character late",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "short-keep-56",
+  "source": "src/dev/config-diff.js",
+  "find": "s.slice(0, 57)",
+  "replace": "s.slice(0, 56)",
+  "intent": "keep one character fewer",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "short-no-ellipsis",
+  "source": "src/dev/config-diff.js",
+  "find": "s.slice(0, 57) + '…'",
+  "replace": "s.slice(0, 57)",
+  "intent": "cut without an ellipsis",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "added-marker-minus",
+  "source": "src/dev/config-diff.js",
+  "find": "`+ ${name} = ${short(b.get(id).v)}`",
+  "replace": "`- ${name} = ${short(b.get(id).v)}`",
+  "intent": "added key marked as removed",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "removed-shows-new",
+  "source": "src/dev/config-diff.js",
+  "find": "`- ${name} (was ${short(a.get(id).v)})`",
+  "replace": "`- ${name} (was ${short(b.get(id).v)})`",
+  "intent": "removed line shows the wrong side",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "changed-arrow-swapped",
+  "source": "src/dev/config-diff.js",
+  "find": "`~ ${name}: ${short(a.get(id).v)} → ${short(b.get(id).v)}`",
+  "replace": "`~ ${name}: ${short(b.get(id).v)} → ${short(a.get(id).v)}`",
+  "intent": "changed line arrow reversed",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "details-use-path",
+  "source": "src/dev/config-diff.js",
+  "find": "`+ ${name} = ",
+  "replace": "`+ ${path.join('.')} = ",
+  "intent": "added line shows the dotted path",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "root-empty-object-leaf",
+  "source": "src/dev/config-diff.js",
+  "find": "if (!ks.length && path.length) out.set",
+  "replace": "if (!ks.length) out.set",
+  "intent": "an empty root config is a leaf",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "arrays-flattened",
+  "source": "src/dev/config-diff.js",
+  "find": "obj && typeof obj === 'object' && !Array.isArray(obj)",
+  "replace": "obj && typeof obj === 'object'",
+  "intent": "arrays are walked by index",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "empty-object-as-array",
+  "source": "src/dev/config-diff.js",
+  "find": "v: '{}'",
+  "replace": "v: '[]'",
+  "intent": "empty object renders as an array",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "ids-dotted",
+  "source": "src/dev/config-diff.js",
+  "find": "out.set(JSON.stringify(path), { path, name: keyName(path), v: JSON.stringify(obj) })",
+  "replace": "out.set(path.join('.'), { path, name: keyName(path), v: JSON.stringify(obj) })",
+  "intent": "leaf ids are dotted paths (collide)",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "text-compare-inverted",
+  "source": "src/dev/config-diff.js",
+  "find": "before.text === after.text ? { kind: 'none' } : { kind: 'unknown' }",
+  "replace": "before.text !== after.text ? { kind: 'none' } : { kind: 'unknown' }",
+  "intent": "text fallback inverted",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "either-config-enough",
+  "source": "src/dev/config-diff.js",
+  "find": "before.config !== undefined && after.config !== undefined",
+  "replace": "before.config !== undefined || after.config !== undefined",
+  "intent": "config diff when only one side loaded",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "either-snapshot-missing",
+  "source": "src/dev/config-diff.js",
+  "find": "if (!before || !after) return",
+  "replace": "if (!before && !after) return",
+  "intent": "one missing snapshot is not unknown",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "keys-unknown-instead-of-none",
+  "source": "src/dev/config-diff.js",
+  "find": "if (!changed.length) return { kind: 'none' }",
+  "replace": "if (!changed.length) return { kind: 'unknown' }",
+  "intent": "no changed key reported as unknown",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "names-js-mjs-swapped",
+  "source": "src/dev/config-diff.js",
+  "find": "['next.config.js', 'next.config.mjs',",
+  "replace": "['next.config.mjs', 'next.config.js',",
+  "intent": "mjs outranks js",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "names-ts-before-js",
+  "source": "src/dev/config-diff.js",
+  "find": "['next.config.js', 'next.config.mjs', 'next.config.ts', 'next.config.mts', 'next.config.cjs']",
+  "replace": "['next.config.ts', 'next.config.js', 'next.config.mjs', 'next.config.mts', 'next.config.cjs']",
+  "intent": "ts outranks js",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "names-cjs-first",
+  "source": "src/dev/config-diff.js",
+  "find": "'next.config.mts', 'next.config.cjs']",
+  "replace": "'next.config.cjs', 'next.config.mts']",
+  "intent": "cjs outranks mts",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "find-last",
+  "source": "src/dev/config-diff.js",
+  "find": "NAMES.map((n) => join(cwd, n)).find(existsSync)",
+  "replace": "NAMES.map((n) => join(cwd, n)).findLast(existsSync)",
+  "intent": "lowest priority wins",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "norm-no-backtick",
+  "source": "src/dev/config-diff.js",
+  "find": "ch === '`'",
+  "replace": "ch === '\\u0000'",
+  "intent": "template strings are scanned as code",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "norm-no-double",
+  "source": "src/dev/config-diff.js",
+  "find": "ch === '\"' || ",
+  "replace": "ch === '\\u0000' || ",
+  "intent": "double-quoted strings are scanned as code",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "norm-escape-ignored",
+  "source": "src/dev/config-diff.js",
+  "find": "j += src[j] === '\\\\' ? 2 : 1",
+  "replace": "j += 1",
+  "intent": "a backslash does not escape the next character",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "norm-keep-quote",
+  "source": "src/dev/config-diff.js",
+  "find": "out += \"'\" + src.slice(i + 1, j) + \"'\"",
+  "replace": "out += ch + src.slice(i + 1, j) + ch",
+  "intent": "quote style kept",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "norm-string-trimmed",
+  "source": "src/dev/config-diff.js",
+  "find": "src.slice(i + 1, j)",
+  "replace": "src.slice(i + 1, j).trim()",
+  "intent": "string contents are trimmed",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "norm-line-comment-end-cr",
+  "source": "src/dev/config-diff.js",
+  "find": "src[i] !== '\\n') i++",
+  "replace": "src[i] !== '\\r') i++",
+  "intent": "a line comment swallows following lines",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "norm-block-end-short",
+  "source": "src/dev/config-diff.js",
+  "find": "end + 2",
+  "replace": "end + 1",
+  "intent": "a block comment leaves its slash behind",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "norm-block-search-early",
+  "source": "src/dev/config-diff.js",
+  "find": "src.indexOf('*/', i + 2)",
+  "replace": "src.indexOf('*/', i + 1)",
+  "intent": "/*/ closes a comment",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "norm-unterminated-block",
+  "source": "src/dev/config-diff.js",
+  "find": "end < 0 ? src.length : end + 2",
+  "replace": "end < 0 ? i + 2 : end + 2",
+  "intent": "an unterminated comment is skipped two characters only",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "norm-whitespace-space-only",
+  "source": "src/dev/config-diff.js",
+  "find": "/\\s/.test(ch)",
+  "replace": "ch === ' '",
+  "intent": "only spaces are dropped",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "norm-closer-brace-only",
+  "source": "src/dev/config-diff.js",
+  "find": "(ch === '}' || ch === ']')",
+  "replace": "(ch === '}' || ch === '\\u0000')",
+  "intent": "trailing separators dropped before braces only",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "norm-separator-comma-only",
+  "source": "src/dev/config-diff.js",
+  "find": "/[;,]$/.test(out)",
+  "replace": "/,$/.test(out)",
+  "intent": "a semicolon before a closer is kept",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "norm-drop-two",
+  "source": "src/dev/config-diff.js",
+  "find": "out.slice(0, -1)",
+  "replace": "out.slice(0, -2)",
+  "intent": "two characters dropped before a closer",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "norm-eof-one-semi",
+  "source": "src/dev/config-diff.js",
+  "find": "out.replace(/;+$/, '')",
+  "replace": "out.replace(/;$/, '')",
+  "intent": "one trailing semicolon dropped",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "norm-eof-keeps-semi",
+  "source": "src/dev/config-diff.js",
+  "find": "out.replace(/;+$/, '')",
+  "replace": "out.replace(/;+$/, ';')",
+  "intent": "trailing semicolons kept as one",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "norm-string-end",
+  "source": "src/dev/config-diff.js",
+  "find": "i = j + 1",
+  "replace": "i = j + 2",
+  "intent": "a character after each string is skipped",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "fn-marker-name",
+  "source": "src/dev/config-diff.js",
+  "find": "(v.name || 'anonymous')",
+  "replace": "'anonymous'",
+  "intent": "every function is anonymous",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "fn-marker-length",
+  "source": "src/dev/config-diff.js",
+  "find": "v.toString().length",
+  "replace": "v.toString().length + 1",
+  "intent": "function length off by one",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "regexp-as-object",
+  "source": "src/dev/config-diff.js",
+  "find": "v instanceof RegExp ? String(v) : ",
+  "replace": "false ? 0 : ",
+  "intent": "regexp left to JSON (an empty object)",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "bigint-unhandled",
+  "source": "src/dev/config-diff.js",
+  "find": "typeof v === 'bigint' ? String(v) : v",
+  "replace": "v",
+  "intent": "bigint left to JSON (throws)",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "unwrap-any-default",
+  "source": "src/dev/config-diff.js",
+  "find": "Object.keys(c).length === 1",
+  "replace": "Object.keys(c).length >= 1",
+  "intent": "unwrap default next to other keys",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "unwrap-never",
+  "source": "src/dev/config-diff.js",
+  "find": "if (c && typeof c === 'object' && 'default' in c && Object.keys(c).length === 1) c = c.default\n",
+  "replace": "\n",
+  "intent": "lone default key not unwrapped",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "phase-name",
+  "source": "src/dev/config-diff.js",
+  "find": "'phase-development-server'",
+  "replace": "'phase-production-build'",
+  "intent": "wrong phase",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "no-default-config",
+  "source": "src/dev/config-diff.js",
+  "find": "{ defaultConfig: {} }",
+  "replace": "{}",
+  "intent": "context has no defaultConfig",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "function-not-awaited",
+  "source": "src/dev/config-diff.js",
+  "find": "c = await c('phase-development-server'",
+  "replace": "c = c('phase-development-server'",
+  "intent": "async config not awaited",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "namespace-over-default",
+  "source": "src/dev/config-diff.js",
+  "find": "let c = m.default ?? m",
+  "replace": "let c = m",
+  "intent": "module namespace instead of default export",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "safeRead-fallback",
+  "source": "src/dev/config-diff.js",
+  "find": "catch { return '' }",
+  "replace": "catch { return 'x' }",
+  "intent": "unreadable file has text",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "node-flag-dropped",
+  "source": "src/dev/config-diff.js",
+  "find": "'--experimental-strip-types', ",
+  "replace": "'--no-deprecation', ",
+  "intent": "typescript configs are not loaded",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ },
+ {
+  "id": "timeout-long",
+  "source": "src/dev/config-diff.js",
+  "find": "timeout: 8000",
+  "replace": "timeout: 80000",
+  "intent": "the loader waits ten times longer",
+  "author": "claude-sonnet-5.5 oracle pilot, hand-written"
+ }
+]

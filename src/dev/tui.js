@@ -384,7 +384,7 @@ export function runTui(session, opts = {}) {
     const items = reqItems()
     const maxMs = Math.max(1, ...items.map((r) => r.totalMs))
     ui.reqPathW = Math.max(16, ...items.map((r) => vlen(r.path) + 3))
-    if (!items.length) return { rows: empty(session.requests.length ? 'No requests match.' : 'No requests yet.', session.requests.length ? '' : `Open ${S.local || 'the app'} and they'll show up here.`), title: 'Requests' }
+    if (!items.length) return { rows: empty(session.requests.length ? 'No requests match.' : 'No requests yet.', session.requests.length ? '' : `Open ${S.local || 'the app'} and they'll show up here.`), title: `Requests ${c.dim(0)}${filterTitle('requests', REQ_FILTERS)}` }
     const rows = [reqRow(null, w, 0, true), ...listBody(w, h - 1, items, (r) => [reqRow(r, w, maxMs)], 'requests')]
     ui.rowMap = [-1, ...ui.rowMap]
     const slow = items.filter((r) => r.totalMs >= 500).length, errs = items.filter((r) => r.status >= 400).length

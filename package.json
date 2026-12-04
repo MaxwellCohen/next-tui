@@ -30,6 +30,19 @@
     "dev-server"
   ],
   "scripts": {
-    "fuzz": "node test/fuzz.mjs"
+    "fuzz": "node test/fuzz.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "coverage": "vitest run --coverage",
+    "oracles": "vitest run --config vitest.oracle.config.ts",
+    "oracle-gaps": "oracle-gaps --package . --config vitest.oracle.config.ts",
+    "typecheck:oracles": "tsc --noEmit -p test/oracles"
+  },
+  "devDependencies": {
+    "@tanstack/oracles": "^0.0.1",
+    "@vitest/coverage-v8": "^4.1.12",
+    "fast-check": "^4.11.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
   }
 }

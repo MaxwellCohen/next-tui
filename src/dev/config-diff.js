@@ -5,7 +5,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const NAMES = ['next.config.ts', 'next.config.mts', 'next.config.mjs', 'next.config.js', 'next.config.cjs']
+// same lookup order as Next.js (CONFIG_FILES in next/dist/shared/lib/constants)
+const NAMES = ['next.config.js', 'next.config.mjs', 'next.config.ts', 'next.config.mts', 'next.config.cjs']
 export const findNextConfig = (cwd) => NAMES.map((n) => join(cwd, n)).find(existsSync) || null
 
 const LOADER = `
@@ -38,30 +39,58 @@ export function diffConfig(before, after) {
   if (!before || !after) return { kind: 'unknown' }
   if (before.config !== undefined && after.config !== undefined) {
     const a = flatten(before.config), b = flatten(after.config)
-    const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => a[k] !== b[k]).sort()
-    if (!keys.length) return { kind: 'none' }
-    const details = keys.map((k) => !(k in a) ? `+ ${k} = ${short(b[k])}` : !(k in b) ? `- ${k} (was ${short(a[k])})` : `~ ${k}: ${short(a[k])} → ${short(b[k])}`)
-    return { kind: 'keys', keys: collapse(keys), details }
+    const changed = [...new Set([...a.keys(), ...b.keys()])]
+      .filter((id) => a.has(id) !== b.has(id) || a.get(id).v !== b.get(id).v)
+      .map((id) => a.get(id) || b.get(id)).sort((x, y) => (x.name < y.name ? -1 : 1))
+    if (!changed.length) return { kind: 'none' }
+    const details = changed.map(({ path, name }) => {
+      const id = JSON.stringify(path)
+      return !a.has(id) ? `+ ${name} = ${short(b.get(id).v)}` : !b.has(id) ? `- ${name} (was ${short(a.get(id).v)})` : `~ ${name}: ${short(a.get(id).v)} → ${short(b.get(id).v)}`
+    })
+    return { kind: 'keys', keys: collapse(changed), details }
   }
   return before.text === after.text ? { kind: 'none' } : { kind: 'unknown' }
 }
 
-// flatten to dotted keys; arrays are compared as a whole
-function flatten(obj, prefix = '', out = {}) {
+// flatten to leaf paths (keyed by JSON path so `{ 'a.b': 1 }` and `{ a: { b: 1 } }` stay distinct); arrays are compared as a whole
+function flatten(obj, path = [], out = new Map()) {
   if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
     const ks = Object.keys(obj)
-    if (!ks.length && prefix) out[prefix] = '{}'
-    for (const k of ks) flatten(obj[k], prefix ? `${prefix}.${k}` : k, out)
-  } else out[prefix] = JSON.stringify(obj)
+    if (!ks.length && path.length) out.set(JSON.stringify(path), { path, name: keyName(path), v: '{}' })
+    for (const k of ks) flatten(obj[k], [...path, k], out)
+  } else out.set(JSON.stringify(path), { path, name: keyName(path), v: JSON.stringify(obj) })
   return out
 }
+const keyName = (path) => path.map((k) => (/^[\w$-]+$/.test(k) ? k : JSON.stringify(k))).join('.')
 // collapse a.b.c, a.b.d → a.b when many siblings changed
-function collapse(keys) {
-  if (keys.length <= 6) return keys
-  const groups = {}
-  for (const k of keys) { const top = k.split('.').slice(0, 2).join('.'); groups[top] = (groups[top] || 0) + 1 }
-  return Object.keys(groups)
+function collapse(changed) {
+  if (changed.length <= 6) return changed.map((x) => x.name)
+  return [...new Set(changed.map((x) => keyName(x.path.slice(0, 2))))]
 }
 const short = (v) => { const s = String(v); return s.length > 60 ? s.slice(0, 57) + '…' : s }
 const safeRead = (f) => { try { return readFileSync(f, 'utf8') } catch { return '' } }
-const normalize = (src) => src.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '').replace(/\s+/g, '').replace(/[;,](?=[}\])])/g, '').replace(/"/g, "'")
+// strip comments and whitespace outside string literals; strings are kept verbatim (quotes unified to ')
+function normalize(src) {
+  let out = '', i = 0
+  while (i < src.length) {
+    const ch = src[i]
+    if (ch === '"' || ch === "'" || ch === '`') {
+      let j = i + 1
+      while (j < src.length && src[j] !== ch) j += src[j] === '\\' ? 2 : 1
+      out += "'" + src.slice(i + 1, j) + "'"
+      i = j + 1
+    } else if (ch === '/' && src[i + 1] === '/') {
+      while (i < src.length && src[i] !== '\n') i++
+    } else if (ch === '/' && src[i + 1] === '*') {
+      const end = src.indexOf('*/', i + 2)
+      i = end === -1 ? src.length : end + 2
+    } else if (/\s/.test(ch)) {
+      i++
+    } else {
+      if ((ch === '}' || ch === ']') && /[;,]$/.test(out)) out = out.slice(0, -1)
+      out += ch
+      i++
+    }
+  }
+  return out.replace(/;+$/, '')
+}

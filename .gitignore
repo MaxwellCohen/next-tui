@@ -2,3 +2,4 @@ node_modules/
 .next/
 next-dev-profiles/
 .DS_Store
+coverage/
