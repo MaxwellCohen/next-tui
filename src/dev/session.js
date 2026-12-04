@@ -76,7 +76,7 @@ export class DevSession extends EventEmitter {
       if (this.manualRestart) { const why = this.manualRestart; this.manualRestart = null; this.#markRestart(why); this.#clean(); return this.start() }
       s.status = 'exited'; s.exitCode = sig || code
       removeLock(this.cwd) // the server is gone; don't let `next-tui dev` elsewhere think it's running
-      if (!s.conflictPid) this.#push(code ? 'error' : 'info', `next dev exited (${sig || code}). Press r to restart.`)
+      if (!s.conflictPid) this.#push(code || sig ? 'error' : 'info', `next dev exited (${sig || code}). Press r to restart.`)
       this.changed()
     })
     if (!this.configSnap && this.configFile) loadConfigSnapshot(this.configFile).then((snap) => { this.configSnap = snap })
@@ -227,7 +227,6 @@ export class DevSession extends EventEmitter {
       const ex = line.match(/^\s{2,}([✓⨯·?])\s+(.+)$/)
       if (ex) { if (s.experiments.length < 50) s.experiments.push(ex[1] === '⨯' ? `${ex[2]} (off)` : ex[1] === '?' ? `${ex[2]} (unknown)` : ex[2]); return this.changed() }
       this.inExperiments = false
-    this.conflict = null
     }
     // Next 16 prints server actions / fetches under the request they belong to: `└─ ƒ addItem() …`, ` │ GET https://…`
     if (/^\s*[│├└]/.test(line) && last?.kind.startsWith('req')) { last.extra.push(line.trim()); return this.changed() }
