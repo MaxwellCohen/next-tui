@@ -250,6 +250,11 @@ export class DevSession extends EventEmitter {
       const dg = line.match(/^\s*digest: '([^']*)'/)
       if (dg) { this.cont.digest = dg[1]; return this.changed() }
       if (/^\s*\}\s*$/.test(line) && this.cont.digest !== undefined) return
+      // Next 16 compile errors: `⨯ ./src/app/page.tsx:4:1` (or just the path) then `Error: Module not found: …` — the second line is the headline
+      if (this.cont.counted && !this.cont.extra.length && /^(\.{0,2}\/|[A-Za-z]:\\)\S+$/.test(this.cont.text) && !indented && !/^\s*(>?\s*\d+\s*\||\||at |Import trace|https?:\/\/)/.test(line)) {
+        this.cont.text = this.cont.key = `${line.trim().replace(/^Error:\s*/, '')} · ${this.cont.text}`
+        return this.changed()
+      }
       this.cont.extra.push(line.replace(/^(\s*\d+\s*\|.*?)\s*\{$/, '$1')); return this.changed()
     }
     const e = this.#classify(line.trim())
