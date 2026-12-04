@@ -324,9 +324,23 @@ describe('errors and continuation', () => {
     feed(s, ' ⨯ ./app/page.tsx:3:1', "Module not found: Can't resolve './foo'", '', '  1 | import x from "./foo"', '> 3 | export default 1', '    |  ^', '', 'Import trace for requested module:', './app/page.tsx', 'https://nextjs.org/docs/messages/module-not-found')
     expect(s.entries).toHaveLength(1)
     const e = s.entries[0]
-    expect(e).toMatchObject({ kind: 'error', text: './app/page.tsx:3:1', counted: true })
-    expect(e.extra).toEqual(expect.arrayContaining(["Module not found: Can't resolve './foo'", '  1 | import x from "./foo"', '> 3 | export default 1', 'Import trace for requested module:', 'https://nextjs.org/docs/messages/module-not-found']))
+    expect(e).toMatchObject({ kind: 'error', text: "Module not found: Can't resolve './foo' · ./app/page.tsx:3:1", counted: true })
+    expect(e.extra).toEqual(expect.arrayContaining(['  1 | import x from "./foo"', '> 3 | export default 1', 'Import trace for requested module:', 'https://nextjs.org/docs/messages/module-not-found']))
     expect(s.s).toMatchObject({ errs: 1, status: 'error' })
+  })
+  it('Next 16: unindented `Error:` line after a location header becomes the headline', () => {
+    const s = mk()
+    feed(s, ' ⨯ ./src/app/page.tsx:4:1', "Error: Module not found: Can't resolve 'foo'", '> 4 | import x from "foo"', ' ⨯ ./src/app/b.tsx:1:1', "Error: Module not found: Can't resolve 'bar'")
+    expect(s.entries.map((e) => [e.text, e.extra])).toEqual([
+      ["Module not found: Can't resolve 'foo' · ./src/app/page.tsx:4:1", ['> 4 | import x from "foo"']],
+      ["Module not found: Can't resolve 'bar' · ./src/app/b.tsx:1:1", []],
+    ])
+    expect(s.s.errs).toBe(2)
+  })
+  it('Next 16: location header without line:col still takes the message', () => {
+    const s = mk()
+    feed(s, ' ⨯ ./src/app/globals.css', 'Error: Unknown word')
+    expect(s.entries.map((e) => e.text)).toEqual(['Unknown word · ./src/app/globals.css'])
   })
   it('second blank line closes the error', () => {
     const s = mk()
