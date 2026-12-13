@@ -22,12 +22,12 @@ export async function checkForUpdate() {
     if (Date.now() - (state.lastUpdateCheck || 0) < DAY) return
     mkdirSync(dir, { recursive: true })
     writeFileSync(file, JSON.stringify({ ...state, lastUpdateCheck: Date.now() }))
-    const res = await fetch('https://registry.npmjs.org/next-tui/latest', { signal: AbortSignal.timeout(1500) })
+    const { name, version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+    const res = await fetch(`https://registry.npmjs.org/${name.replace('/', '%2F')}/latest`, { signal: AbortSignal.timeout(1500) })
     if (!res.ok) return
     const { version: latest } = await res.json()
-    const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
     if (latest && newer(latest, version)) {
-      process.once('exit', () => console.error(`${c.yellow('⚠')} next-tui ${latest} is available (current ${version}): ${c.cyan('npm i -g next-tui')}`))
+      process.once('exit', () => console.error(`${c.yellow('⚠')} next-tui ${latest} is available (current ${version}): ${c.cyan(`npm i -D ${name}@latest`)}`))
     }
   } catch {}
 }

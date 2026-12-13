@@ -4,6 +4,8 @@
 
 It runs your project's own `next` binary, so it works with your existing config, scripts, and Next.js version. Nothing in your app changes.
 
+> next-tui is a personal project maintained on a best-effort basis. Issues and pull requests are welcome, but responses may be slow.
+
 ![The next-tui dev screen: folded request logs and a TypeError with its code frame, above a status panel showing the Next.js version, URLs, request and error counts, and the config keys that triggered the last restart](docs/screenshots/main.png)
 
 ## What you get in `next dev`
@@ -51,26 +53,16 @@ Press `i` for versions, URLs, startup timings, and a QR code to open the app on 
 
 ## Add it to an existing project
 
-next-tui isn't published to npm. Install it straight from GitHub as a dev dependency.
-
-1. If you use npm 12 or later, allow GitHub dependencies for your project. npm 12 refuses to install them by default. From your project's root folder, run:
+1. Install next-tui as a dev dependency:
 
    ```sh
-   echo "allow-git=root" >> .npmrc
+   npm install --save-dev @maxwellcohen/next-tui
+   # pnpm add -D @maxwellcohen/next-tui
+   # yarn add -D @maxwellcohen/next-tui
+   # bun add -d @maxwellcohen/next-tui
    ```
 
-   Commit the `.npmrc` file so teammates and CI can install too. pnpm, Yarn, Bun, and older npm versions don't need this step.
-
-2. Install next-tui with your package manager:
-
-   ```sh
-   npm install --save-dev github:MaxwellCohen/next-tui
-   # pnpm add -D github:MaxwellCohen/next-tui
-   # yarn add -D github:MaxwellCohen/next-tui
-   # bun add -d github:MaxwellCohen/next-tui
-   ```
-
-3. Change the `dev` script in your `package.json` to use it:
+2. Change the `dev` script in your `package.json` to use it:
 
    ```json
    {
@@ -82,29 +74,24 @@ next-tui isn't published to npm. Install it straight from GitHub as a dev depend
 
    Any flags you already pass to `next dev`, such as `--turbopack` or `-p 4000`, still work: `"dev": "next-tui dev -p 4000"`.
 
-4. Start the dev server:
+3. Start the dev server:
 
    ```sh
    npm run dev
    ```
 
-You can also run the other commands with `npx`, for example `npx next-tui info`.
+The installed command is `next-tui`, so you can also run the other commands with `npx`, for example `npx next-tui info`.
 
 ## Run it without changing package.json
 
-You can run next-tui without adding it to your project. It downloads into a temporary cache and uses your project's own `next`. From your project's root folder, run the command for your package manager:
+You can run next-tui without adding it to your project. It downloads into a temporary cache and uses your project's own `next`. From your project's root folder, run:
 
 ```sh
-# pnpm
-pnpm dlx github:MaxwellCohen/next-tui dev
-
-# npm (--allow-git=root is only needed on npm 12 or later)
-npx --allow-git=root github:MaxwellCohen/next-tui dev
+npx @maxwellcohen/next-tui dev
+# pnpm dlx @maxwellcohen/next-tui dev
 ```
 
-Pass any `dev` flags after `dev`, for example `pnpm dlx github:MaxwellCohen/next-tui dev -p 4000`. Other commands work the same way, for example `pnpm dlx github:MaxwellCohen/next-tui info`.
-
-To update to the latest commit later, run the install command from step 2 again. To pin a version, add a commit or tag to the spec, for example `github:MaxwellCohen/next-tui#v0.4.0`.
+Pass any `dev` flags after `dev`, for example `npx @maxwellcohen/next-tui dev -p 4000`. Other commands work the same way, for example `npx @maxwellcohen/next-tui info`.
 
 ## Keyboard shortcuts
 

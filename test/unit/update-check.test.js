@@ -79,7 +79,7 @@ describe('checkForUpdate behavior', () => {
     expect(st.keep).toBe('me')
     expect(st.lastUpdateCheck).toBeGreaterThanOrEqual(before)
     const [url, opts] = fetchMock.mock.calls[0]
-    expect(url).toBe('https://registry.npmjs.org/next-tui/latest')
+    expect(url).toBe('https://registry.npmjs.org/@maxwellcohen%2Fnext-tui/latest')
     expect(opts.signal).toBeInstanceOf(AbortSignal)
   })
   it('registers an exit notice when a newer version exists', async () => {

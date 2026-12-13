@@ -1,5 +1,5 @@
 {
-  "name": "next-tui",
+  "name": "@maxwellcohen/next-tui",
   "version": "0.4.0",
   "description": "A Nuxt-style CLI for Next.js: interactive dev TUI, request inspector, routes browser, build/info/upgrade/cleanup/add and more",
   "type": "module",
@@ -16,6 +16,9 @@
   "dependencies": {
     "uqr": "^0.1.3"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -31,6 +34,7 @@
   ],
   "scripts": {
     "fuzz": "node test/fuzz.mjs",
+    "prepublishOnly": "npm test",
     "test": "vitest run",
     "test:watch": "vitest",
     "coverage": "vitest run --coverage",
